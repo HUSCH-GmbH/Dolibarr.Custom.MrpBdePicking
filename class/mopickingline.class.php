@@ -33,6 +33,8 @@ require_once DOL_DOCUMENT_ROOT.'/mrp/class/mo.class.php';
  */
 class MoPickingLine extends CommonObject
 {
+	const SQL_QTY_TO_CONSUME = '(l.qty - IFNULL(tChild.qty_consumed, 0))';
+
 	/**
 	 * @var string ID to identify managed object
 	 */
@@ -165,7 +167,7 @@ class MoPickingLine extends CommonObject
 			'fk_product_ref' => array('sqlSelect'=>'tp.ref AS fk_product_ref', 'type'=>'varchar(128)', 'label'=>'TargetProductRef', 'enabled'=>1, 'visible'=>-2, 'checked'=>0, 'position'=>1),
 			'consumableproductrowid' => array('sqlSelect'=>'p.rowid AS consumableproductrowid', 'type'=>'integer', 'label'=>'ProductToConsumeTechnicalID', 'enabled'=>1, 'visible'=>-2, 'checked'=>0, 'position'=>1),
 			'consumbaleproductref' => array('sqlSelect'=>'p.ref AS consumbaleproductref', 'type'=>'varchar(128)','label'=>'ProductToConsume', 'enabled'=>(!isModEnabled('product') ? 0 : 1), 'checked'=>1, 'position'=>35, 'visible'=>1),
-			'qtytoconsum' => array('sqlSelect'=>'(l.qty - IFNULL(tChild.qty_consumed, 0)) AS qtytoconsum', 'type'=>'real','label'=>'QtyToConsum', 'enabled'=>1, 'checked'=>1, 'position'=>42, 'visible'=>1, 'css'=>'width75'),
+			'qtytoconsum' => array('sqlSelect'=>self::SQL_QTY_TO_CONSUME.' AS qtytoconsum', 'type'=>'real','label'=>'QtyToConsum', 'enabled'=>1, 'checked'=>1, 'position'=>42, 'visible'=>1, 'css'=>'width75'),
 			'warehousereel' => array('sqlSelect'=>'s.reel AS warehousereel', 'type'=>'real','label'=>'QtyInWarehouse', 'enabled'=>1, 'checked'=>1, 'position'=>43, 'visible'=>1, 'css'=>'width75'),
 			'warehousetoconsume' => array('sqlSelect'=>'s.fk_entrepot AS warehousetoconsume', 'type'=>'integer:Entrepot:product/stock/class/entrepot.class.php:0','label'=>'WarehouseToConsume', 'enabled'=>'isModEnabled("stock")', 'checked'=>1, 'position'=>44,'picto'=>'stock', 'visible'=>1, 'css'=>'maxwidth400', 'csslist'=>'tdoverflowmax200'),
 			'molinerowid' => array('sqlSelect'=>'l.rowid AS molinerowid', 'type'=>'integer','label'=>'molinerowid', 'enabled'=>1, 'checked'=>0, 'position'=>1, 'visible'=>-2),

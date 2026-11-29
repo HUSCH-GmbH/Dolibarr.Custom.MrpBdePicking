@@ -90,7 +90,7 @@ class MrpBdePicking extends DolibarrApi
 
         // Build and execute select
         // --------------------------------------------------------------------
-        $sqlForPickableMoLines = $this->CreateMoPickingLinesSqlStatement();
+        $sqlForPickableMoLines = $this->CreateMoPickingLinesSqlStatement(new MoPickingLine($this->db), 'orderOverview');
         $sqlForProduceableMos = $this->CreateProduceableMosSqlStatement();
 
         // Definition of array of fields for columns
@@ -182,24 +182,25 @@ class MrpBdePicking extends DolibarrApi
     /**
      * List MoPickingLine's
      *
-     * Get a list of consumabel MoPickingLine
+    * List material positions of manufacturing orders. Requires MRP read permission.
      *
      * @param string $sortfield Sort field
      * @param string $sortorder Sort order
      * @param int $limit Limit for list
      * @param int $page Page number
      * @param string $sqlfilters Other criteria to filter answers separated by a comma. Syntax example "(t.ref:like:'SO-%') and (t.date_creation:<:'20160101')"
-    * @param int $includeWithoutStock Set to 1 to include open consumption lines without positive warehouse stock, even if no warehouse stock record exists
-     * @return  array                               Array of order objects
+        * @param string $mode active (default): all active material positions; actionable: active positions with remaining quantity and stock in the picking warehouse; all: active positions plus fully picked positions of completed orders
+        * @return  array                               Array of material positions
      *
      * @throws RestException
      */
-    public function getMoPickingLines($sortfield = "t.rowid", $sortorder = 'ASC', $limit = 100, $page = 0, $sqlfilters = '', $includeWithoutStock = 0)
+    public function getMoPickingLines($sortfield = "t.rowid", $sortorder = 'ASC', $limit = 100, $page = 0, $sqlfilters = '', $mode = 'active')
     {
-        global $conf;
-
         if (!DolibarrApiAccess::$user->rights->mrp->read) {
             throw new RestException(401);
+        }
+        if (!in_array($mode, array('active', 'actionable', 'all'), true)) {
+            throw new RestException(400, 'Invalid mode: expected active, actionable or all');
         }
 
         $obj_ret = array();
@@ -219,10 +220,14 @@ class MrpBdePicking extends DolibarrApi
         // --------------------------------------------------------------------
 
         $sql = "SELECT * FROM (";
-        $sql .= " " . $this->CreateMoPickingLinesSqlStatement($includeWithoutStock);
+        $sql .= " " . $this->CreateMoPickingLinesSqlStatement($tmpobject, $mode);
         $sql .= " ) AS t";
         $sql .= " WHERE 1 = 1";
-
+        if ($mode === 'actionable') {
+            $sql .= " AND t.qtytoconsum > 0";
+        } elseif ($mode === 'all') {
+            $sql .= " AND (t.status <> " . Mo::STATUS_PRODUCED . " OR t.qtytoconsum = 0)";
+        }
 
         if ($tmpobject->ismultientitymanaged) {
             $sql .= " AND t.entity IN (" . getEntity($tmpobject->element) . ")";
@@ -249,14 +254,15 @@ class MrpBdePicking extends DolibarrApi
             }
         }
 
-        $sql .= $this->db->order($sortfield, $sortorder);
+        $order = $this->db->order($sortfield, $sortorder);
+        $sql .= $order ? $order . ', t.molinerowid ASC' : ' ORDER BY t.molinerowid ASC';
         if ($limit) {
             if ($page < 0) {
                 $page = 0;
             }
             $offset = $limit * $page;
 
-            $sql .= $this->db->plimit($limit + 1, $offset);
+            $sql .= $this->db->plimit($limit, $offset);
         }
 
         $result = $this->db->query($sql);
@@ -344,27 +350,28 @@ class MrpBdePicking extends DolibarrApi
         return $object;
     }
 
-    private function CreateMoPickingLinesSqlStatement($includeWithoutStock = 0)
+    private function CreateMoPickingLinesSqlStatement(MoPickingLine $tmpobject, $mode)
     {
-        $tmpobject = new MoPickingLine($this->db);
-        $extrafields = new ExtraFields($this->db);
-
-        // Fetch optionals attributes and labels
-        $extrafields->fetch_name_optionals_label($tmpobject->table_element);
-
-        // Definition of array of fields for columns
-        $selects = $this->getArrOfSqlSelects($tmpobject);
-
+        $orderOverview = $mode === 'orderOverview';
+        $stockJoin = 's.fk_product = p.rowid';
+        if (!$orderOverview) {
+            $warehouse = 'CASE WHEN l.fk_warehouse > 0 THEN l.fk_warehouse';
+            if (getDolGlobalString('STOCK_CONSUMPTION_FROM_MANUFACTURING_WAREHOUSE')) {
+                $warehouse .= ' WHEN t.fk_warehouse > 0 THEN t.fk_warehouse';
+            }
+            $warehouse .= ' WHEN p.fk_default_warehouse > 0 THEN p.fk_default_warehouse END';
+            $stockJoin .= ' AND s.fk_entrepot = (' . $warehouse . ')';
+            $tmpobject->fields['warehousetoconsume']['sqlSelect'] = '(' . $warehouse . ') AS warehousetoconsume';
+            $stockDecimals = getDolGlobalInt('MAIN_MAX_DECIMALS_STOCK', 5);
+            $tmpobject->fields['qtytoconsum']['sqlSelect'] = 'ROUND(' . MoPickingLine::SQL_QTY_TO_CONSUME . ', ' . $stockDecimals . ') AS qtytoconsum';
+        }
 
         $sql = 'SELECT t.rowid,t.entity,';
-        $sql .= implode(',', $selects);
+        $sql .= implode(',', $this->getArrOfSqlSelects($tmpobject));
         $sql .= " FROM " . MAIN_DB_PREFIX . "mrp_production as l";
         $sql .= " INNER JOIN " . MAIN_DB_PREFIX . "product as p ON p.rowid = l.fk_product";
-        $sql .= " LEFT JOIN " . MAIN_DB_PREFIX . "product_stock as s ON s.fk_product = p.rowid";
-        $sql .= " LEFT JOIN " . MAIN_DB_PREFIX . $tmpobject->table_element . " as t ON l.fk_mo = t.rowid";
-        if (isset($extrafields->attributes[$tmpobject->table_element]['label']) && is_array($extrafields->attributes[$tmpobject->table_element]['label']) && count($extrafields->attributes[$tmpobject->table_element]['label'])) {
-            $sql .= " LEFT JOIN " . MAIN_DB_PREFIX . $tmpobject->table_element . "_extrafields as ef on (t.rowid = ef.fk_object)";
-        }
+        $sql .= " INNER JOIN " . MAIN_DB_PREFIX . $tmpobject->table_element . " as t ON l.fk_mo = t.rowid";
+        $sql .= " LEFT JOIN " . MAIN_DB_PREFIX . "product_stock as s ON " . $stockJoin;
         $sql .= " LEFT JOIN " . MAIN_DB_PREFIX . "product AS tp ON t.fk_product = tp.rowid"; // Target Product Join
 
         $sqlConsumed = "SELECT fk_mrp_production, SUM(qty) AS qty_consumed";
@@ -373,12 +380,17 @@ class MrpBdePicking extends DolibarrApi
         $sqlConsumed .= " GROUP BY fk_mrp_production";
 
         $sql .= " LEFT JOIN (" . $sqlConsumed . ") as tChild ON l.rowid = tChild.fk_mrp_production";
-        $sql .= " WHERE 1 = 1";
-        $sql .= " AND t.status IN (1,2,3) AND l.role = 'toconsume'";
-        if (!$includeWithoutStock) {
+        $statuses = array(Mo::STATUS_VALIDATED, Mo::STATUS_INPROGRESS);
+        if ($mode === 'all' || $orderOverview) {
+            $statuses[] = Mo::STATUS_PRODUCED;
+        }
+        $sql .= " WHERE l.role = 'toconsume' AND t.status IN (" . implode(',', $statuses) . ")";
+        if ($mode === 'actionable' || $orderOverview) {
             $sql .= " AND s.reel > 0";
         }
-        $sql .= " HAVING qtytoconsum > 0";
+        if ($orderOverview) {
+            $sql .= ' AND ' . MoPickingLine::SQL_QTY_TO_CONSUME . ' > 0';
+        }
 
         return $sql;
     }

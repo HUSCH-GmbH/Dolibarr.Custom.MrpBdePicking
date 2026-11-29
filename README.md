@@ -8,7 +8,37 @@ The picking list is displayed under *MRP => Picking list*. Test.
 ![Screenshot mrpbdepicking](img/screenshot_mrpbdepicking.png?raw=true)
 
 ### API / WEB Service
-The picking list is accessible over *GET /mrpbdepicking/mopickinglines*
+`GET /mrpbdepicking/mopickinglines` benötigt das MRP-Leserecht (`mrp->read`).
+Der optionale Query-Parameter `mode` bestimmt die Auswahl:
+
+| `mode` | Materialpositionen |
+| --- | --- |
+| `active` (Standard) | Offene, teilweise und vollständig kommissionierte Positionen aus validierten oder in Bearbeitung befindlichen Fertigungsaufträgen, unabhängig vom Bestand. |
+| `actionable` | Aktive Positionen mit positiver Restmenge und positivem Bestand im vorgesehenen Entnahmelager. Teilbestand genügt; Bestand in anderen Lagern zählt nicht. |
+| `all` | Alle Positionen aus `active` sowie vollständig kommissionierte Positionen aus abgeschlossenen Aufträgen. |
+
+Die API liefert jede Materialposition einmal, keine einzelnen Verbrauchsbuchungen.
+Vollständig kommissioniert bedeutet `qtytoconsum = 0` bei der konfigurierten
+Lagermengenpräzision. Negative Restmengen zählen nicht als vollständig.
+Entwürfe und stornierte Aufträge sind in allen Modi ausgeschlossen.
+
+Als Entnahmelager gilt das Lager der Materialposition. Fehlt es, gilt das Lager
+des Fertigungsauftrags, sofern `STOCK_CONSUMPTION_FROM_MANUFACTURING_WAREHOUSE`
+aktiviert und ein Lager gesetzt ist. Andernfalls gilt das Standardlager des
+Materialprodukts. Ohne Entnahmelager ist die Position nicht `actionable`.
+
+`sqlfilters` gilt in allen Modi, etwa `(t.consumableproductrowid:=:2208)` für
+das Materialprodukt mit ID `2208`. Die API wendet Modus und Filter vor der
+globalen Sortierung (`sortfield`, `sortorder`) und Paginierung (`limit`,
+`page`, beginnend bei `0`) an. Bei Gleichstand entscheidet die Positions-ID.
+Ein ungültiger `mode` liefert HTTP 400, eine leere Ergebnisseite HTTP 404.
+
+Der serverseitige Regressionstest läuft im Dolibarr-Testwebcontainer mit einer
+SQLite-Datenbank im Speicher:
+
+```sh
+php test/phpunit/mopickinglines.php
+```
 
 ![Screenshot mrpbdepicking](img/screenshot_mrpbdepicking_api.png?raw=true)
 
