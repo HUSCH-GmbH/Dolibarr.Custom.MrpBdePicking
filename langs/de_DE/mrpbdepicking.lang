@@ -51,6 +51,39 @@ QtyToConsum = Benötigte Anzahl
 QtyInWarehouse = Aktueller Lagerbestand
 WarehouseToConsume = Aus Warenlager
 
+MrpActivityList = Tätigkeitsliste
+MrpActivityReady = Startbereit
+MrpActivityNextPerOrder = Nächste je Auftrag
+MrpActivityAll = Alle Tätigkeiten
+MrpActivityPlannedQty = Sollmenge
+MrpActivityBookedQty = Gebuchte Menge
+MrpActivityMaterialStatus = Materialstatus
+MrpActivityMaterialComplete = Vollständig kommissioniert
+MrpActivityMaterialOpen = Offen
+MrpActivityMaterialNotRequired = Kein Material erforderlich
+MrpActivityWaitingPredecessor = Wartet auf vorherige Tätigkeit
+MrpActivityWaitingMaterial = Wartet auf Material
+MrpActivityCompleted = Abgeschlossen
+MrpActivityUnassigned = Nicht zugeordnet
+MrpActivityWithoutMaterial = MRP - Tätigkeit ohne Material möglich
+MrpActivityWithoutMaterialHelp = Diese Leistung kann ohne vollständig kommissioniertes Material ausgeführt werden. Frühere Tätigkeiten müssen weiterhin abgeschlossen sein.
+MrpActivityWithoutMaterialShort = Ohne Materialfreigabe möglich
+MrpActivityInvalidFilter = Die Filter oder die Seitenauswahl sind ungültig.
+MrpActivityLoadError = Die Fertigungstätigkeiten konnten nicht geladen werden.
+MrpActivityWorkstationsLoadError = Die Workstations konnten nicht geladen werden.
+
+MrpBdePinLogin = MRP - PIN Login
+MrpBdePinConfigured = Für dein Benutzerkonto ist ein BDE-PIN eingerichtet.
+MrpBdePinNotConfigured = Für dein Benutzerkonto ist noch kein BDE-PIN eingerichtet.
+MrpBdePinNew = Neuer BDE-PIN
+MrpBdePinConfirm = BDE-PIN wiederholen
+MrpBdePinFormat = Genau vier Ziffern. Führende Nullen bleiben erhalten.
+MrpBdePinInvalid = Der BDE-PIN muss aus genau vier Ziffern bestehen.
+MrpBdePinMismatch = Die beiden PIN-Eingaben stimmen nicht überein.
+MrpBdePinDuplicate = Dieser BDE-PIN ist bereits vergeben.
+MrpBdePinSaved = Der BDE-PIN wurde gespeichert.
+MrpBdePinStorageError = Der BDE-PIN-Speicher ist nicht verfügbar.
+
 #
 # Sample widget
 #

@@ -72,7 +72,7 @@ class modMrpBdePicking extends DolibarrModules
 		$this->editor_url = 'www.husch-gmbh.de';
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '1.0';
+		$this->version = '1.1';
 		// Url to the file with your last numberversion of this module
 		//$this->url_last_version = 'http://www.example.com/versionmodule.txt';
 
@@ -174,7 +174,9 @@ class modMrpBdePicking extends DolibarrModules
 		}
 
 		// Array to add new pages in new tabs
-		$this->tabs = array();
+		$this->tabs = array(
+			'user:+mrpbdepickingpin:MrpBdePinLogin:mrpbdepicking@mrpbdepicking:$objectoffield->id == $user->id && !$user->socid && $user->hasRight("mrp", "read"):/mrpbdepicking/bdepin.php?id=__ID__',
+		);
 		// Example:
 		// $this->tabs[] = array('data'=>'objecttype:+tabname1:Title1:mylangfile@mrpbdepicking:$user->rights->mrpbdepicking->read:/mrpbdepicking/mynewtab1.php?id=__ID__');  					// To add a new tab identified by code tabname1
 		// $this->tabs[] = array('data'=>'objecttype:+tabname2:SUBSTITUTION_Title2:mylangfile@mrpbdepicking:$user->rights->othermodule->read:/mrpbdepicking/mynewtab2.php?id=__ID__',  	// To add another new tab identified by code tabname2. Label will be result of calling all substitution functions on 'Title2' key.
@@ -327,6 +329,21 @@ class modMrpBdePicking extends DolibarrModules
 			'target'=>'',
 			'user'=>2,				                // 0=Menu for internal users, 1=external users, 2=both
 		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=mrp',
+			'type' => 'left',
+			'titre' => 'MrpActivityList',
+			'prefix' => img_picto('', $this->picto, 'class="paddingright pictofixedwidth valignmiddle"'),
+			'mainmenu' => 'mrp',
+			'leftmenu' => 'mrpbdepicking_activities',
+			'url' => '/mrpbdepicking/moActivity_list.php',
+			'langs' => 'mrpbdepicking@mrpbdepicking',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("mrpbdepicking")',
+			'perms' => '$user->hasRight("mrp", "read")',
+			'target' => '',
+			'user' => 0,
+		);
 		/*$this->menu[$r++]=array(
 			'fk_menu'=>'fk_mainmenu=mrp,fk_leftmenu=mo',	    // '' if this is a top menu. For left menu, use 'fk_mainmenu=xxx' or 'fk_mainmenu=xxx,fk_leftmenu=yyy' where xxx is mainmenucode and yyy is a leftmenucode
 			'type'=>'left',			                // This is a Left menu entry
@@ -452,6 +469,10 @@ class modMrpBdePicking extends DolibarrModules
 		//$result5=$extrafields->addExtraField('mrpbdepicking_myattr5', "New Attr 5 label", 'text',    1, 10, 'user',         0, 0, '', '', 1, '', 0, 0, '', '', 'mrpbdepicking@mrpbdepicking', 'isModEnabled("mrpbdepicking")');
 
 		// Permissions
+		if ($this->installActivityExtraField() <= 0) {
+			return -1;
+		}
+
 		$this->remove($options);
 
 		$sql = array();
@@ -491,6 +512,48 @@ class modMrpBdePicking extends DolibarrModules
 		}
 
 		return $this->_init($sql, $options);
+	}
+
+	/**
+	 * Declare the service option for the current entity.
+	 *
+	 * @return int
+	 */
+	public function installActivityExtraField()
+	{
+		require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+		require_once __DIR__.'/../../class/moactivitylist.class.php';
+
+		$extrafields = new ExtraFields($this->db);
+		$result = $extrafields->addExtraField(
+			MoActivityList::EXTRA_FIELD,
+			'MrpActivityWithoutMaterial',
+			'boolean',
+			900,
+			'',
+			'product',
+			default_value: '0',
+			list: '($objectoffield && $objectoffield->type == 1) ? 3 : 0',
+			help: 'MrpActivityWithoutMaterialHelp',
+			langfile: 'mrpbdepicking@mrpbdepicking',
+			enabled: 'isModEnabled("mrpbdepicking")'
+		);
+		if ($result <= 0) {
+			$this->error = $extrafields->error ?: 'Could not install the MRP activity service extra field';
+			dol_syslog(__METHOD__.': '.$this->error, LOG_ERR);
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Load only the new PIN table when upgrading an existing installation.
+	 *
+	 * @return int
+	 */
+	public function installPinTable()
+	{
+		return $this->_load_tables('/mrpbdepicking/sql/', 'pin');
 	}
 
 	/**

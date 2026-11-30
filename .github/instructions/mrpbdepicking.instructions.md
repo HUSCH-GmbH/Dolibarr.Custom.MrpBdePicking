@@ -41,3 +41,11 @@ Sie stellen ausschließlich modul-spezifische Ergänzungen dar und dürfen `AGEN
 ## Rechte-Mapping dokumentieren (Pflicht)
 - Für jede API-Operation dokumentieren, welches Recht erforderlich ist.
 - Sonderfälle (z. B. gemeinsame Rechte für Dictionary-Endpunkte) explizit dokumentieren.
+- `GET /mrpbdepicking/moactivities`: internes Konto mit `mrp/read`, ausschließlich lesend.
+- `POST /mrpbdepicking/pin/verify`: nur das durch `DOLAPIKEY` authentifizierte
+  interne Konto mit `mrp/read`; keine separate Benutzer-ID und keine Geheimnisse
+  in Antworten. Der PIN ist ein Zugangsnachweis, keine CRUD-Ressource.
+- PIN-Vergabe und -Änderung nur im eigenen Benutzerprofil; Administratoren haben
+  kein Sonderrecht. Die PIN wird als Ziffernfolge im Klartext gespeichert. Schreibzugriffe
+  verwenden vorbereitete Statements über den Dolibarr-Treiber, damit keine
+  Zugangsdaten in interpolierten SQL-Zeilen oder Fehlermeldungen landen.

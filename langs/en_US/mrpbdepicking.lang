@@ -47,6 +47,39 @@ MrpBdePickingAboutPage = MrpBdePicking about page
 #
 ListOfManufacturingOrdersWithConsumableProducts = Picking list for products on stock
 
+MrpActivityList = Manufacturing activities
+MrpActivityReady = Ready to start
+MrpActivityNextPerOrder = Next per order
+MrpActivityAll = All activities
+MrpActivityPlannedQty = Planned quantity
+MrpActivityBookedQty = Booked quantity
+MrpActivityMaterialStatus = Material status
+MrpActivityMaterialComplete = Fully picked
+MrpActivityMaterialOpen = Open
+MrpActivityMaterialNotRequired = No material required
+MrpActivityWaitingPredecessor = Waiting for previous activity
+MrpActivityWaitingMaterial = Waiting for material
+MrpActivityCompleted = Completed
+MrpActivityUnassigned = Unassigned
+MrpActivityWithoutMaterial = MRP - Activity can proceed without material
+MrpActivityWithoutMaterialHelp = This service can proceed without fully picked material. Earlier activities still need to be complete.
+MrpActivityWithoutMaterialShort = Can proceed without material clearance
+MrpActivityInvalidFilter = The filters or page selection are invalid.
+MrpActivityLoadError = Manufacturing activities could not be loaded.
+MrpActivityWorkstationsLoadError = Workstations could not be loaded.
+
+MrpBdePinLogin = MRP - PIN Login
+MrpBdePinConfigured = Your account has a BDE PIN.
+MrpBdePinNotConfigured = Your account does not have a BDE PIN yet.
+MrpBdePinNew = New BDE PIN
+MrpBdePinConfirm = Confirm BDE PIN
+MrpBdePinFormat = Use exactly four digits. Leading zeros are kept.
+MrpBdePinInvalid = The BDE PIN must contain exactly four digits.
+MrpBdePinMismatch = The PIN entries do not match.
+MrpBdePinDuplicate = This BDE PIN is already in use.
+MrpBdePinSaved = The BDE PIN was saved.
+MrpBdePinStorageError = The BDE PIN store is unavailable.
+
 
 #
 # Sample widget

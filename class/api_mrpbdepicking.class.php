@@ -16,12 +16,19 @@
  */
 
 use Luracast\Restler\RestException;
+use Luracast\Restler\Util;
 
 require_once DOL_DOCUMENT_ROOT . '/mrp/class/mo.class.php';
 require_once DOL_DOCUMENT_ROOT . '/projet/class/project.class.php';
-require_once DOL_DOCUMENT_ROOT . '/custom/mrpbdepicking/class/mobde.class.php';
-require_once DOL_DOCUMENT_ROOT . '/custom/mrpbdepicking/class/mopickingline.class.php';
+require_once __DIR__.'/mobde.class.php';
+require_once __DIR__.'/mopickingline.class.php';
+require_once __DIR__.'/moactivitylist.class.php';
 
+// Register before Restler decodes or logs the body, even if the module is disabled.
+if (class_exists(Util::class, false)) {
+    require_once __DIR__.'/bdepinrequest.class.php';
+    BdePinRequest::protectCurrentRequest();
+}
 
 /**
  * \file    htdocs/custom/mrpbdepicking/class/api_mrpbdepicking.class.php
@@ -45,6 +52,65 @@ class MrpBdePicking extends DolibarrApi
     {
         global $db, $conf;
         $this->db = $db;
+    }
+
+    /**
+     * Verify the four-digit BDE PIN of the authenticated internal user. Send {"pin":"0123"} as JSON.
+     *
+     * @url POST pin/verify
+     * @status 204
+     * @throws RestException
+     */
+    public function verifyPin()
+    {
+        require_once __DIR__.'/bdepin.class.php';
+        require_once __DIR__.'/bdepinrequest.class.php';
+
+        $user = DolibarrApiAccess::$user;
+        if (!isModEnabled('mrpbdepicking') || !$user || !BdePin::canUse($user)
+            || !self::_checkAccessToResource('user', $user->id)) {
+            throw new RestException(403);
+        }
+
+        $pin = BdePinRequest::takePin();
+        try {
+            $verified = (new BdePin($this->db))->verify($user, $pin);
+        } catch (RuntimeException $exception) {
+            throw new RestException(503, 'PIN verification unavailable');
+        }
+        if (!$verified) {
+            throw new RestException(403, 'PIN verification failed');
+        }
+    }
+
+    /**
+     * List activities of active manufacturing orders.
+     *
+     * @param string $workstation_ids  Optional comma-separated workstation IDs (any of the IDs)
+     * @param string $view             all (default), next or ready
+     * @param string $material         all (default), complete, open or not_required
+     * @param int    $limit            Page size, 1 to 500
+     * @param int    $page             Zero-based page number
+     * @return array
+     * @throws RestException
+     *
+     * @url GET moactivities
+     */
+    public function getMoActivities($workstation_ids = null, $view = 'all', $material = 'all', $limit = 100, $page = 0)
+    {
+        $user = DolibarrApiAccess::$user;
+        if (!$user->hasRight('mrp', 'read') || $user->socid > 0) {
+            throw new RestException(403);
+        }
+
+        try {
+            $ids = MoActivityList::parseWorkstationIds($workstation_ids);
+            return (new MoActivityList($this->db))->fetch($view, $material, $ids, $limit, $page);
+        } catch (InvalidArgumentException $exception) {
+            throw new RestException(400, $exception->getMessage());
+        } catch (RuntimeException $exception) {
+            throw new RestException(500, $exception->getMessage());
+        }
     }
 
 

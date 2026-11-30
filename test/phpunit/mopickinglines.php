@@ -4,7 +4,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-define('DOL_DOCUMENT_ROOT', dirname(__DIR__, 4));
+define('DOL_DOCUMENT_ROOT', getenv('DOLIBARR_DOCUMENT_ROOT') ?: dirname(__DIR__, 4));
 define('MAIN_DB_PREFIX', 'llx_');
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/functions.lib.php';
@@ -55,6 +55,7 @@ function checkPickingLinesStatus($expected, callable $call)
 
 $conf = new Conf();
 $conf->entity = 1;
+$conf->modules['mrp'] = 'mrp';
 $conf->file->dol_document_root = array(DOL_DOCUMENT_ROOT);
 $conf->global->MAIN_MAX_DECIMALS_STOCK = 6;
 $langs = new Translate('', $conf);
@@ -130,3 +131,78 @@ $user->rights->mrp->read = false;
 checkPickingLinesStatus(401, fn () => $api->getMoPickingLines());
 
 echo "mopickinglines: OK\n";
+
+$user->rights->mrp->read = true;
+$db->query('ALTER TABLE llx_product ADD fk_product_type INTEGER');
+$db->query('ALTER TABLE llx_product ADD label TEXT');
+$db->query('ALTER TABLE llx_mrp_production ADD position INTEGER');
+$db->query('ALTER TABLE llx_mrp_production ADD fk_default_workstation INTEGER');
+$db->query('ALTER TABLE llx_mrp_production ADD disable_stock_change INTEGER DEFAULT 0');
+$db->query('CREATE TABLE llx_product_extrafields (fk_object INTEGER PRIMARY KEY, mrpbdepicking_without_material INTEGER)');
+$db->query('CREATE TABLE llx_workstation_workstation (rowid INTEGER PRIMARY KEY, entity INTEGER, ref TEXT, label TEXT)');
+$db->query("INSERT INTO llx_workstation_workstation VALUES (4, 1, 'PREP', 'Preparation'), (7, 1, 'SLS', 'Laser sintering'), (8, 2, 'OTHER', 'Other entity')");
+$db->query("INSERT INTO llx_product (rowid, ref, fk_product_type, label) VALUES
+	(40, 'POWDER', 0, 'Powder'), (41, 'NON-STOCK', 0, 'Non-stock material'),
+	(50, '000_SLS_Ruest', 1, 'Lasersintern rüsten'), (51, 'SLS', 1, 'Lasersintern')");
+$db->query('INSERT INTO llx_product_extrafields VALUES (50, 1)');
+$db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref, date_start_planned) VALUES
+	(101, 1, 1, 0, 'MO2611-0018', '2026-11-30 09:00:00'),
+	(102, 1, 2, 0, 'MO-WITHOUT-MATERIAL', NULL),
+	(103, 1, 3, 0, 'MO-PRODUCED', NULL), (104, 2, 1, 0, 'MO-OTHER-ENTITY', NULL),
+	(105, 1, 0, 0, 'MO-DRAFT', NULL), (106, 1, 9, 0, 'MO-CANCELED', NULL),
+	(107, 1, 1, 1, 'MO-DISASSEMBLY', NULL)");
+$db->query("INSERT INTO llx_mrp_production
+	(rowid, fk_mo, fk_product, qty, role, fk_mrp_production, position, fk_default_workstation, disable_stock_change) VALUES
+	(111, 101, 50, 1, 'toconsume', NULL, 10, 4, 1),
+	(112, 101, 40, 2, 'toconsume', NULL, 15, NULL, 0),
+	(113, 101, 51, 1, 'toconsume', NULL, 20, 7, 1),
+	(114, 101, 50, 1, 'toconsume', NULL, 20, 7, 1),
+	(115, 101, 41, 5, 'toconsume', NULL, 30, NULL, 1),
+	(121, 102, 51, 1, 'toconsume', NULL, 10, 8, 1),
+	(130, 103, 51, 1, 'toconsume', NULL, 10, 7, 1),
+	(131, 104, 51, 1, 'toconsume', NULL, 10, 8, 1),
+	(132, 105, 51, 1, 'toconsume', NULL, 10, 7, 1),
+	(133, 106, 51, 1, 'toconsume', NULL, 10, 7, 1),
+	(134, 107, 51, 1, 'toconsume', NULL, 10, 7, 1),
+	(141, 101, 50, 0.5, 'consumed', 111, 0, NULL, 0),
+	(142, 101, 40, 1.5, 'consumed', 112, 0, NULL, 0),
+	(143, 104, 50, 10, 'consumed', 111, 0, NULL, 0)");
+
+$all = $api->getMoActivities();
+checkPickingLines(array(111, 113, 114, 121), array_column($all, 'id'), 'Active manufacturing activities only, ordered by order and position');
+checkPickingLines(array('ready', 'waiting_predecessor', 'waiting_predecessor', 'ready'), array_column($all, 'activity_status'), 'Partial setup does not release its successors');
+checkPickingLines(array('open', 'open', 'open', 'not_required'), array_column($all, 'material_status'), 'Material is based on the entire order and independent from the exception');
+checkPickingLines(array('id' => 4, 'ref' => 'PREP', 'label' => 'Preparation'), $all[0]['workstation'], 'Workstation response');
+checkPickingLines(null, $all[3]['workstation'], 'Workstations are scoped to the current entity');
+checkPickingLines(0.5, $all[0]['booked_qty'], 'Only consumption records for the same order and position count');
+checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'ready'), 'An unseen predecessor at another workstation still blocks');
+checkPickingLines(array(111, 113, 114), array_column($api->getMoActivities(workstation_ids: '7,4,7'), 'id'), 'Filter by any selected workstation without duplicates');
+checkPickingLines(array(121), array_column($api->getMoActivities(material: 'not_required'), 'id'), 'No material required filter');
+checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '4,7', limit: 2, page: 1), 'id'), 'Pagination runs after filtering');
+checkPickingLines(array(), $api->getMoActivities(workstation_ids: '999'), 'Valid workstation filter without matches');
+checkPickingLines(array(), $api->getMoActivities(workstation_ids: '8'), 'A workstation in another entity cannot match');
+
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (144, 101, 50, 0.5, 'consumed', 111)");
+checkPickingLines(array(113, 121), array_column($api->getMoActivities(view: 'next'), 'id'), 'Next includes the activity waiting for material');
+checkPickingLines('waiting_material', $api->getMoActivities(view: 'next')[0]['activity_status'], 'A regular activity still needs fully picked material');
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (145, 101, 40, 0.4999999, 'consumed', 112)");
+checkPickingLines(array(113), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready', material: 'complete'), 'id'), 'Picking is complete at configured precision and ignores non-stock lines');
+$list = new MoActivityList($db);
+checkPickingLines(array(), $list->fetch('ready', 'all', array(), 10, 0, 'MO2611-0018', 'rüsten'), 'Service search does not hide a blocking predecessor');
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES
+	(146, 101, 51, 1, 'consumed', 113), (147, 101, 40, -0.5, 'consumed', 112)");
+checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready', material: 'open'), 'id'), 'Second use of the setup service still open and ready despite the material correction');
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (148, 101, 50, -0.25, 'consumed', 111)");
+checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'ready'), 'Correcting an earlier activity re-blocks later open activities');
+
+checkPickingLinesStatus(400, fn () => $api->getMoActivities(workstation_ids: '4,,7'));
+checkPickingLinesStatus(400, fn () => $api->getMoActivities(workstation_ids: '0,7'));
+checkPickingLinesStatus(400, fn () => $api->getMoActivities(view: 'unknown'));
+checkPickingLinesStatus(400, fn () => $api->getMoActivities(limit: 501));
+$user->socid = 1;
+checkPickingLinesStatus(403, fn () => $api->getMoActivities());
+$user->socid = 0;
+$user->rights->mrp->read = false;
+checkPickingLinesStatus(403, fn () => $api->getMoActivities());
+
+echo "moactivities: OK\n";
