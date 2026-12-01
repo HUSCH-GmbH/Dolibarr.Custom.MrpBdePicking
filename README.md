@@ -3,7 +3,9 @@
 ## Features
 
 ### Picking list
-The picking list is displayed under *MRP => Picking list*. Test.
+Unter **MRP → Kommissionierliste** werden für die Stücklistenlinks nur die
+Stücklistenköpfe der angezeigten Seite geladen, nicht die einzelnen
+Stücklistenpositionen.
 
 ![Screenshot mrpbdepicking](img/screenshot_mrpbdepicking.png?raw=true)
 

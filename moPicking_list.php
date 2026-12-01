@@ -60,6 +60,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/product/class/html.formproduct.class.php';
 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
 require_once DOL_DOCUMENT_ROOT.'/product/stock/class/entrepot.class.php';
+require_once DOL_DOCUMENT_ROOT.'/bom/class/bom.class.php';
 
 // load mrp libraries
 require_once __DIR__ . '/class/mopickingline.class.php';
@@ -659,16 +660,33 @@ if (isset($extrafields->attributes[$object->table_element]['computed']) && is_ar
 
 // Loop on record
 // --------------------------------------------------------------------
+$rows = array();
+$bomIds = array();
+$maxRows = $limit ? min($num, $limit) : $num;
+$showBom = !empty($arrayfields['fk_bom']['checked']);
+while (count($rows) < $maxRows && ($row = $db->fetch_object($resql))) {
+	$rows[] = $row;
+	if ($showBom && $row->fk_bom > 0) {
+		$bomId = (int) $row->fk_bom;
+		$bomIds[$bomId] = $bomId;
+	}
+}
+
+$bomsById = array();
+if ($bomIds) {
+	// Load only the BOM headers for this page; BOM::fetch() also loads every line.
+	$bom = new BOM($db);
+	$bomsById = $bom->fetchAll('', '', 0, 0, '(t.rowid:in:'.implode(',', $bomIds).')');
+	if (is_int($bomsById)) {
+		setEventMessages($bom->error, $bom->errors, 'errors');
+		$bomsById = array();
+	}
+}
+
 $i = 0;
 $totalarray = array();
 $totalarray['nbfield'] = 0;
-while ($i < ($limit ? min($num, $limit) : $num)) {
-	$obj = $db->fetch_object($resql);
-
-	if (empty($obj)) {
-		break; // Should not happen
-	}
-
+foreach ($rows as $obj) {
 	// Store properties in $object
 	$object->setVarsFromFetchObj($obj);
 
@@ -716,6 +734,10 @@ while ($i < ($limit ? min($num, $limit) : $num)) {
 			print '<td'.($cssforfield ? ' class="'.$cssforfield.'"' : '').'>';
 			if ($key == 'status') {
 				print $tmpMoObj->getLibStatut(5);
+			} elseif ($key == 'fk_bom') {
+				if (isset($bomsById[$obj->fk_bom])) {
+					print $bomsById[$obj->fk_bom]->getNomUrl(1);
+				}
 			} elseif ($key == 'ref') {
 				$qty = min($object->warehousereel, $obj->qtytoconsum);
 				$option = 'consume,lineid='.$object->molinerowid.',warehouseid='.$object->warehousetoconsume.',qty='.$qty;

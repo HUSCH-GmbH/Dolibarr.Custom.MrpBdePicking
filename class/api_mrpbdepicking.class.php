@@ -470,7 +470,8 @@ class MrpBdePicking extends DolibarrApi
         $sql .= " FROM (";
 
         $sql .= " SELECT pl.rowid, pl.fk_mo, pl.role, pl.disable_stock_change, pl.qty, IFNULL(consumed.qty_consumed,0) AS qty_consumed, IF(pl.qty-qty_consumed <= 0, 0, 1) AS incomplete";
-        $sql .= " FROM llx_mrp_production pl";
+        $sql .= " FROM " . MAIN_DB_PREFIX . "mrp_production pl";
+        $sql .= " INNER JOIN " . MAIN_DB_PREFIX . "product AS p ON p.rowid = pl.fk_product AND p.fk_product_type = 0";
         $sql .= " LEFT JOIN (";
         $sql .= " SELECT consumed.fk_mrp_production, SUM(consumed.qty) AS qty_consumed";
         $sql .= " FROM " . MAIN_DB_PREFIX . "mrp_production consumed";
