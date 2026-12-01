@@ -5,6 +5,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 define('DOL_DOCUMENT_ROOT', getenv('DOLIBARR_DOCUMENT_ROOT') ?: dirname(__DIR__, 4));
+define('DOL_URL_ROOT', '');
 define('MAIN_DB_PREFIX', 'llx_');
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/functions.lib.php';
@@ -164,25 +165,26 @@ $db->query("INSERT INTO llx_mrp_production
 	(132, 105, 51, 1, 'toconsume', NULL, 10, 7, 1),
 	(133, 106, 51, 1, 'toconsume', NULL, 10, 7, 1),
 	(134, 107, 51, 1, 'toconsume', NULL, 10, 7, 1),
-	(141, 101, 50, 0.5, 'consumed', 111, 0, NULL, 0),
 	(142, 101, 40, 1.5, 'consumed', 112, 0, NULL, 0),
 	(143, 104, 50, 10, 'consumed', 111, 0, NULL, 0)");
 
+checkPickingLines(array(111, 121), array_column($api->getMoActivities(view: 'ready'), 'id'), 'Unbooked setup with a material exception is ready');
+checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'next'), 'Unbooked predecessor at another workstation still blocks');
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (141, 101, 50, 0.5, 'consumed', 111)");
+
 $all = $api->getMoActivities();
 checkPickingLines(array(111, 113, 114, 121), array_column($all, 'id'), 'Active manufacturing activities only, ordered by order and position');
-checkPickingLines(array('ready', 'waiting_predecessor', 'waiting_predecessor', 'ready'), array_column($all, 'activity_status'), 'Partial setup does not release its successors');
+checkPickingLines(array('completed', 'waiting_material', 'waiting_predecessor', 'ready'), array_column($all, 'activity_status'), 'Partial setup completes and releases only its immediate successor for the sequence');
 checkPickingLines(array('open', 'open', 'open', 'not_required'), array_column($all, 'material_status'), 'Material is based on the entire order and independent from the exception');
 checkPickingLines(array('id' => 4, 'ref' => 'PREP', 'label' => 'Preparation'), $all[0]['workstation'], 'Workstation response');
 checkPickingLines(null, $all[3]['workstation'], 'Workstations are scoped to the current entity');
 checkPickingLines(0.5, $all[0]['booked_qty'], 'Only consumption records for the same order and position count');
-checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'ready'), 'An unseen predecessor at another workstation still blocks');
 checkPickingLines(array(111, 113, 114), array_column($api->getMoActivities(workstation_ids: '7,4,7'), 'id'), 'Filter by any selected workstation without duplicates');
 checkPickingLines(array(121), array_column($api->getMoActivities(material: 'not_required'), 'id'), 'No material required filter');
 checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '4,7', limit: 2, page: 1), 'id'), 'Pagination runs after filtering');
 checkPickingLines(array(), $api->getMoActivities(workstation_ids: '999'), 'Valid workstation filter without matches');
 checkPickingLines(array(), $api->getMoActivities(workstation_ids: '8'), 'A workstation in another entity cannot match');
 
-$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (144, 101, 50, 0.5, 'consumed', 111)");
 checkPickingLines(array(113, 121), array_column($api->getMoActivities(view: 'next'), 'id'), 'Next includes the activity waiting for material');
 checkPickingLines('waiting_material', $api->getMoActivities(view: 'next')[0]['activity_status'], 'A regular activity still needs fully picked material');
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (145, 101, 40, 0.4999999, 'consumed', 112)");
@@ -193,7 +195,9 @@ $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role,
 	(146, 101, 51, 1, 'consumed', 113), (147, 101, 40, -0.5, 'consumed', 112)");
 checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready', material: 'open'), 'id'), 'Second use of the setup service still open and ready despite the material correction');
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (148, 101, 50, -0.25, 'consumed', 111)");
-checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'ready'), 'Correcting an earlier activity re-blocks later open activities');
+checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready'), 'id'), 'A partial correction still leaves a positive net booking');
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (149, 101, 50, -0.25, 'consumed', 111)");
+checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'ready'), 'Reversing the full net booking re-blocks later open activities');
 
 checkPickingLinesStatus(400, fn () => $api->getMoActivities(workstation_ids: '4,,7'));
 checkPickingLinesStatus(400, fn () => $api->getMoActivities(workstation_ids: '0,7'));
@@ -206,3 +210,139 @@ $user->rights->mrp->read = false;
 checkPickingLinesStatus(403, fn () => $api->getMoActivities());
 
 echo "moactivities: OK\n";
+
+require_once dirname(__DIR__, 2).'/class/actions_mrpbdepicking.class.php';
+require_once DOL_DOCUMENT_ROOT.'/includes/restler/framework/Luracast/Restler/AutoLoader.php';
+spl_autoload_register(Luracast\Restler\AutoLoader::instance());
+require_once DOL_DOCUMENT_ROOT.'/mrp/class/api_mos.class.php';
+
+class ProductionTestRestler extends Luracast\Restler\Restler
+{
+    public function dispatchRequest(string $path, string $verb, array $data)
+    {
+        $this->requestMethod = $verb;
+        $this->apiMethodInfo = Luracast\Restler\Routes::find($path, $verb, 1, $data);
+        $this->validate();
+        $this->call();
+        return $this->responseData;
+    }
+}
+
+$lineColumns = array();
+$schema = $db->query('PRAGMA table_info(llx_mrp_production)');
+while ($column = $db->fetch_object($schema)) {
+    $lineColumns[] = $column->name;
+}
+$db->free($schema);
+foreach (array_diff(array_keys((new MoLine($db))->fields), $lineColumns) as $column) {
+    $db->query('ALTER TABLE llx_mrp_production ADD '.$column);
+}
+$db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref) VALUES
+    (201, 1, 2, 0, 'MO-AUTOCLOSE'), (202, 1, 2, 0, 'MO-NO-OUTPUT')");
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production, position) VALUES
+    (201, 201, 30, 4, 'toproduce', NULL, 1), (202, 201, 40, 2, 'toconsume', NULL, 2),
+    (203, 201, 30, 1, 'produced', 201, 3), (204, 201, 30, 3, 'produced', 201, 4)");
+$user->id = 1;
+$user->rights->mrp->write = true;
+$extrafields->attributes['mrp_production']['loaded'] = true;
+$conf->modules['mrpbdepicking'] = 'mrpbdepicking';
+$conf->global->{MoAutoClose::CONFIG_KEY} = '1';
+$productionHook = new ActionsMrpBdePicking($db);
+$webProduction = static function (bool $autoclose, string $action, int $nativeStatus) use ($db, $productionHook): int {
+    $order = new Mo($db);
+    checkPickingLines(201, $order->fetch(201), 'Load production order');
+    $context = array('currentcontext' => 'moproduction', 'context' => 'moproduction:globalcard');
+    $_POST = $autoclose ? array('autoclose' => '1') : array();
+    $lineCount = count($order->lines);
+    checkPickingLines(0, $productionHook->doActions($context, $order, $action, null), 'Native form continues');
+    checkPickingLines($lineCount, count($order->lines), 'Native production lines remain loaded'.($order->error ? ': '.$order->error : ''));
+    checkPickingLines(1, $order->setStatut($nativeStatus, 0, '', 'MRP_MO_PRODUCED'), 'Native status update succeeds');
+    return (int) $db->fetch_object($db->query('SELECT status FROM llx_mrp_mo WHERE rowid = 201'))->status;
+};
+$_SERVER['REQUEST_METHOD'] = 'POST';
+checkPickingLines(Mo::STATUS_INPROGRESS, $webProduction(false, 'confirm_consumeorproduce', Mo::STATUS_INPROGRESS), 'Unchecked auto-close leaves the order open');
+checkPickingLines(Mo::STATUS_PRODUCED, $webProduction(true, 'confirm_consumeorproduce', Mo::STATUS_INPROGRESS), '4 of 4 produced despite open consumption');
+$db->query('UPDATE llx_mrp_mo SET status = 2 WHERE rowid = 201');
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, position) VALUES (205, 201, 30, 1, 'toproduce', 5)");
+checkPickingLines(Mo::STATUS_INPROGRESS, $webProduction(true, 'confirm_consumeandproduceall', Mo::STATUS_PRODUCED), 'Missing output on a separate line of the same product keeps the order open');
+$db->query("UPDATE llx_mrp_production SET role = 'produced', qty = -0.5, fk_mrp_production = 201 WHERE rowid = 205");
+checkPickingLines(Mo::STATUS_INPROGRESS, $webProduction(true, 'confirm_consumeorproduce', Mo::STATUS_PRODUCED), 'A correction below the planned net output keeps the order open');
+$_POST = array();
+$db->query('UPDATE llx_mrp_production SET qty = -0.0000001 WHERE rowid = 205');
+
+$restProduction = static function (string $operation, array $request, int $orderId = 201) use ($db, $productionHook): int {
+    $restler = new ProductionTestRestler();
+    $restler->addAPIClass('Mos');
+    Luracast\Restler\Scope::set('Mos', new Mos());
+    $dispatcher = (object) array('r' => $restler);
+    $verb = $restler->requestMethod;
+    $productionHook->beforeApiCall(array('classfile' => 'mos'), $dispatcher, $verb, null);
+    $request += array('inventorylabel' => 'Auto-close regression', 'inventorycode' => 'AUTOCLOSE-TEST');
+    checkPickingLines($orderId, $restler->dispatchRequest('mos/'.$orderId.'/'.$operation, 'POST', array('request_data' => $request)), 'REST returns the order ID');
+    return (int) $db->fetch_object($db->query('SELECT status FROM llx_mrp_mo WHERE rowid = '.$orderId))->status;
+};
+checkPickingLines(Mo::STATUS_INPROGRESS, $restProduction('produceandconsume', array('autoclose' => false)), 'REST respects explicit false');
+$conf->global->{MoAutoClose::CONFIG_KEY} = '0';
+checkPickingLines(Mo::STATUS_INPROGRESS, $restProduction('produceandconsume', array()), 'Disabled setting keeps the native consumption check');
+$conf->global->{MoAutoClose::CONFIG_KEY} = '1';
+checkPickingLines(Mo::STATUS_PRODUCED, $restProduction('produceandconsume', array()), 'REST defaults to auto-close and respects stock precision');
+checkPickingLines(Mo::STATUS_INPROGRESS, $restProduction('produceandconsumeall', array('autoclose' => 1), 202), 'The bulk endpoint cannot close without a planned output');
+
+echo "moautoclose: OK\n";
+
+require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
+
+$conf->modules['project'] = 'project';
+$conf->file->dol_document_root['alt0'] = dirname(__DIR__, 3);
+$conf->modules_parts['triggers']['mrpbdepicking'] = '/mrpbdepicking/core/triggers/';
+$db->query('ALTER TABLE llx_mrp_mo ADD fk_project INTEGER');
+$db->query('ALTER TABLE llx_mrp_mo ADD fk_user_valid INTEGER');
+$db->query('CREATE TABLE llx_projet (rowid INTEGER PRIMARY KEY, entity INTEGER)');
+$db->query('INSERT INTO llx_projet VALUES (71, 1), (72, 2)');
+$db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref, fk_project) VALUES
+    (211, 1, 0, 0, 'MO-PROJECT-MISSING', NULL), (212, 1, 0, 0, 'MO-PROJECT-ASSIGNED', 71),
+    (213, 1, 0, 0, 'MO-OTHER-PROJECT-ENTITY', 72), (214, 1, 0, 0, 'MO-PROJECT-OPTION-OFF', NULL)");
+
+$order = new Mo($db);
+$order->fetch(214);
+checkPickingLines(1, $order->validate($user), 'The disabled option preserves normal release');
+$conf->global->{MoProjectPolicy::CONFIG_KEY} = '1';
+
+foreach (array(211, 213) as $orderId) {
+    $order = new Mo($db);
+    $order->fetch($orderId);
+    checkPickingLines(-1, $order->validate($user), 'Native release requires an existing project of the entity');
+    $order->fetch($orderId);
+    checkPickingLines(Mo::STATUS_DRAFT, (int) $order->status, 'Rejected release rolls back');
+}
+$order = new Mo($db);
+$order->fetch(212);
+checkPickingLines(1, $order->validate($user), 'Native release accepts an assigned project');
+
+$cardContext = array('currentcontext' => 'mocard', 'context' => 'mocard:globalcard');
+$action = 'classin';
+$_POST = array('projectid' => '0');
+checkPickingLines(-1, $productionHook->doActions($cardContext, $order, $action, null), 'Cannot remove the project after release');
+checkPickingLines('', $action, 'The native project write is skipped');
+$projectBanner = '<a class="editfielda" href="/mrp/mo_card.php?action=classify&id=212&token=test">Edit project</a> <span>Project 71</span>';
+$banner = $cardContext + array('morehtmlref' => &$projectBanner);
+$productionHook->formDolBanner($banner, $order, $action, null);
+checkPickingLines('<span>Project 71</span>', $projectBanner, 'Released order shows the project without the edit link');
+$order = new Mo($db);
+$order->fetch(211);
+$action = 'classin';
+$_POST = array('projectid' => '71');
+checkPickingLines(0, $productionHook->doActions($cardContext, $order, $action, null), 'Draft retains native project editing');
+$_POST = array();
+
+$restler = new ProductionTestRestler();
+$restler->addAPIClass('Mos');
+Luracast\Restler\Scope::set('Mos', new Mos());
+$dispatcher = (object) array('r' => $restler);
+$verb = $restler->requestMethod;
+$productionHook->beforeApiCall(array('classfile' => 'mos'), $dispatcher, $verb, null);
+checkPickingLinesStatus(409, fn () => $restler->dispatchRequest('mos/211/validate', 'POST', array('notrigger' => 1)));
+checkPickingLinesStatus(409, fn () => $restler->dispatchRequest('mos/211', 'PUT', array('request_data' => array('status' => Mo::STATUS_VALIDATED))));
+checkPickingLinesStatus(409, fn () => $restler->dispatchRequest('mos/212', 'PUT', array('request_data' => array('fk_project' => null))));
+
+echo "moprojectpolicy: OK\n";

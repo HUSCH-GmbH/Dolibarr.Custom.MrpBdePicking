@@ -68,6 +68,7 @@ MrpActivityUnassigned = Nicht zugeordnet
 MrpActivityWithoutMaterial = MRP - Tätigkeit ohne Material möglich
 MrpActivityWithoutMaterialHelp = Diese Leistung kann ohne vollständig kommissioniertes Material ausgeführt werden. Frühere Tätigkeiten müssen weiterhin abgeschlossen sein.
 MrpActivityWithoutMaterialShort = Ohne Materialfreigabe möglich
+MrpNoDefaultWarehouse = Kein Standardlager
 MrpActivityInvalidFilter = Die Filter oder die Seitenauswahl sind ungültig.
 MrpActivityLoadError = Die Fertigungstätigkeiten konnten nicht geladen werden.
 MrpActivityWorkstationsLoadError = Die Workstations konnten nicht geladen werden.
@@ -83,6 +84,16 @@ MrpBdePinMismatch = Die beiden PIN-Eingaben stimmen nicht überein.
 MrpBdePinDuplicate = Dieser BDE-PIN ist bereits vergeben.
 MrpBdePinSaved = Der BDE-PIN wurde gespeichert.
 MrpBdePinStorageError = Der BDE-PIN-Speicher ist nicht verfügbar.
+
+MRPBDEPICKING_AUTOCLOSE_PRODUCTION_ONLY = Beim Auto-Schließen nur produzierte Mengen prüfen
+MrpBdePickingAutoCloseProductionOnlyHelp = Wenn Auto-Schließen für die Buchung aktiv ist, wird der Fertigungsauftrag als produziert markiert, sobald alle geplanten Ausgabemengen erreicht sind. Offene Material- und Leistungsbuchungen blockieren den Abschluss dann nicht.
+MrpBdePickingAutoCloseLoadError = Der Fertigungsauftrag konnte für das automatische Schließen nicht geladen werden.
+
+MRPBDEPICKING_REQUIRE_PROJECT_FOR_RELEASE = Fertigungsaufträge nur mit zugeordnetem Projekt freigeben
+MrpBdePickingRequireProjectHelp = Für die Freigabe muss ein Projekt zugeordnet sein. Das Projekt kann nur im Entwurf zugeordnet, geändert oder entfernt werden.
+MrpBdePickingProjectRequired = Ordne dem Fertigungsauftrag im Entwurf ein Projekt zu, bevor du ihn freigibst.
+MrpBdePickingProjectLocked = Das Projekt eines Fertigungsauftrags kann nur im Status „Entwurf“ geändert werden.
+MrpBdePickingProjectCheckFailed = Das Projekt des Fertigungsauftrags konnte nicht geprüft werden.
 
 #
 # Sample widget

@@ -55,6 +55,8 @@ global $langs, $user;
 // Libraries
 require_once DOL_DOCUMENT_ROOT."/core/lib/admin.lib.php";
 require_once '../lib/mrpbdepicking.lib.php';
+require_once __DIR__.'/../class/moautoclose.class.php';
+require_once __DIR__.'/../class/moprojectpolicy.class.php';
 //require_once "../class/myclass.class.php";
 
 // Translations
@@ -95,6 +97,10 @@ if (!class_exists('FormSetup')) {
 }
 
 $formSetup = new FormSetup($db);
+$item = $formSetup->newItem(MoAutoClose::CONFIG_KEY)->setAsYesNo();
+$item->helpText = $langs->transnoentities('MrpBdePickingAutoCloseProductionOnlyHelp');
+$item = $formSetup->newItem(MoProjectPolicy::CONFIG_KEY)->setAsYesNo();
+$item->helpText = $langs->transnoentities('MrpBdePickingRequireProjectHelp');
 
 /*
 // HTTP HOST
@@ -300,17 +306,7 @@ print dol_get_fiche_head($head, 'settings', $langs->trans($page_name), -1, "mrpb
 echo '<span class="opacitymedium">'.$langs->trans("MrpBdePickingSetupPage").'</span><br><br>';
 
 
-if ($action == 'edit') {
-	print $formSetup->generateOutput(true);
-	print '<br>';
-} elseif (!empty($formSetup->items)) {
-	print $formSetup->generateOutput();
-	print '<div class="tabsAction">';
-	print '<a class="butAction" href="'.$_SERVER["PHP_SELF"].'?action=edit&token='.newToken().'">'.$langs->trans("Modify").'</a>';
-	print '</div>';
-} else {
-	print '<br>'.$langs->trans("NothingToSetup");
-}
+print $formSetup->generateOutput(empty($conf->use_javascript_ajax));
 
 
 $moduledir = 'mrpbdepicking';

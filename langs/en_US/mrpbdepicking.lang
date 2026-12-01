@@ -64,6 +64,7 @@ MrpActivityUnassigned = Unassigned
 MrpActivityWithoutMaterial = MRP - Activity can proceed without material
 MrpActivityWithoutMaterialHelp = This service can proceed without fully picked material. Earlier activities still need to be complete.
 MrpActivityWithoutMaterialShort = Can proceed without material clearance
+MrpNoDefaultWarehouse = Not a default warehouse
 MrpActivityInvalidFilter = The filters or page selection are invalid.
 MrpActivityLoadError = Manufacturing activities could not be loaded.
 MrpActivityWorkstationsLoadError = Workstations could not be loaded.
@@ -79,6 +80,16 @@ MrpBdePinMismatch = The PIN entries do not match.
 MrpBdePinDuplicate = This BDE PIN is already in use.
 MrpBdePinSaved = The BDE PIN was saved.
 MrpBdePinStorageError = The BDE PIN store is unavailable.
+
+MRPBDEPICKING_AUTOCLOSE_PRODUCTION_ONLY = Check only produced quantities when auto-closing
+MrpBdePickingAutoCloseProductionOnlyHelp = When auto-close is enabled for the booking, the manufacturing order is marked as produced once all planned output quantities are reached. Outstanding material and service bookings do not block closure.
+MrpBdePickingAutoCloseLoadError = The manufacturing order could not be loaded for automatic closing.
+
+MRPBDEPICKING_REQUIRE_PROJECT_FOR_RELEASE = Release manufacturing orders only with an assigned project
+MrpBdePickingRequireProjectHelp = A project must be assigned before release. The project can only be assigned, changed or removed while the order is a draft.
+MrpBdePickingProjectRequired = Assign a project to the draft manufacturing order before releasing it.
+MrpBdePickingProjectLocked = The project of a manufacturing order can only be changed while it is a draft.
+MrpBdePickingProjectCheckFailed = The manufacturing order's project could not be checked.
 
 
 #

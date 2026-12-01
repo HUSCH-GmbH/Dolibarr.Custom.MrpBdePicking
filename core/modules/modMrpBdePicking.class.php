@@ -88,7 +88,7 @@ class modMrpBdePicking extends DolibarrModules
 		// Define some features supported by module (triggers, login, substitutions, menus, css, etc...)
 		$this->module_parts = array(
 			// Set this to 1 if module has its own trigger directory (core/triggers)
-			'triggers' => 0,
+			'triggers' => 1,
 			// Set this to 1 if module has its own login method file (core/login)
 			'login' => 0,
 			// Set this to 1 if module has its own substitution function file (core/substitutions)
@@ -114,12 +114,7 @@ class modMrpBdePicking extends DolibarrModules
 				//   '/mrpbdepicking/js/mrpbdepicking.js.php',
 			),
 			// Set here all hooks context managed by module. To find available hook context, make a "grep -r '>initHooks(' *" on source code. You can also set hook context to 'all'
-			'hooks' => array(
-//				   'data' => array(
-//				       'modao',
-//				   ),
-//				   'entity' => '0',
-			),
+			'hooks' => array('data' => array('mocard', 'moproduction', 'api')),
 			// Set this to 1 if features of module are opened to external users
 			'moduleforexternal' => 0,
 		);
@@ -469,7 +464,7 @@ class modMrpBdePicking extends DolibarrModules
 		//$result5=$extrafields->addExtraField('mrpbdepicking_myattr5', "New Attr 5 label", 'text',    1, 10, 'user',         0, 0, '', '', 1, '', 0, 0, '', '', 'mrpbdepicking@mrpbdepicking', 'isModEnabled("mrpbdepicking")');
 
 		// Permissions
-		if ($this->installActivityExtraField() <= 0) {
+		if ($this->installActivityExtraField() <= 0 || $this->installWarehouseExtraField() <= 0) {
 			return -1;
 		}
 
@@ -540,6 +535,36 @@ class modMrpBdePicking extends DolibarrModules
 		);
 		if ($result <= 0) {
 			$this->error = $extrafields->error ?: 'Could not install the MRP activity service extra field';
+			dol_syslog(__METHOD__.': '.$this->error, LOG_ERR);
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Declare the warehouse option for the current entity.
+	 *
+	 * @return int
+	 */
+	public function installWarehouseExtraField()
+	{
+		require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+
+		$extrafields = new ExtraFields($this->db);
+		$result = $extrafields->addExtraField(
+			'mrp_nodefaultwarehouse',
+			'MrpNoDefaultWarehouse',
+			'boolean',
+			900,
+			'',
+			'entrepot',
+			default_value: '0',
+			list: '3',
+			langfile: 'mrpbdepicking@mrpbdepicking',
+			enabled: 'isModEnabled("mrpbdepicking")'
+		);
+		if ($result <= 0) {
+			$this->error = $extrafields->error ?: 'Could not install the MRP warehouse extra field';
 			dol_syslog(__METHOD__.': '.$this->error, LOG_ERR);
 		}
 

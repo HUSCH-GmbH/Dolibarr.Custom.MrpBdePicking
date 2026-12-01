@@ -98,13 +98,17 @@ class MoActivityList
 			FROM planned
 			WHERE product_type = $productType AND disable_stock_change = 0
 			GROUP BY mo_id
-		), sequenced AS (
+		), service_progress AS (
 			SELECT planned.*,
-				MAX(CASE WHEN remaining_qty > 0 THEN 1 ELSE 0 END) OVER (
+				CASE WHEN remaining_qty <= 0 OR ROUND(booked_qty, $precision) > 0 THEN 1 ELSE 0 END AS is_complete
+			FROM planned WHERE product_type = $serviceType
+		), sequenced AS (
+			SELECT service_progress.*,
+				MIN(is_complete) OVER (
 					PARTITION BY mo_id ORDER BY line_position, line_id
 					ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
-				) AS predecessor_open
-			FROM planned WHERE product_type = $serviceType
+				) AS predecessors_complete
+			FROM service_progress
 		), activities AS (
 			SELECT s.line_id, s.mo_id, s.mo_ref, s.date_start_planned, s.line_position,
 				s.service_id, s.service_ref, s.service_label, s.planned_qty, s.booked_qty,
@@ -112,8 +116,8 @@ class MoActivityList
 				w.rowid AS workstation_id, w.ref AS workstation_ref, w.label AS workstation_label,
 				CASE WHEN m.material_open IS NULL THEN 'not_required'
 					WHEN m.material_open = 0 THEN 'complete' ELSE 'open' END AS material_status,
-				CASE WHEN s.remaining_qty <= 0 THEN 'completed'
-					WHEN s.predecessor_open = 1 THEN 'waiting_predecessor'
+				CASE WHEN s.is_complete = 1 THEN 'completed'
+					WHEN s.predecessors_complete = 0 THEN 'waiting_predecessor'
 					WHEN m.material_open = 1 AND COALESCE(ef.$extraField, 0) <> 1 THEN 'waiting_material'
 					ELSE 'ready' END AS activity_status
 			FROM sequenced s

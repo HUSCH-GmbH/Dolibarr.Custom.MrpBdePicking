@@ -50,10 +50,13 @@ Ansichten sind **Nächste je Auftrag** und **Alle Tätigkeiten**. Materialstatus
 Auftrag, Leistung und mehrere Workstations lassen sich unabhängig filtern.
 Der Auftragslink führt zur Dolibarr-Produktionsmaske. Die Liste bucht nichts.
 
-Eine Tätigkeit ist abgeschlossen, wenn ihre netto gebuchte Menge die
-Sollmenge erreicht. Die Reihenfolge ergibt sich aus der Position im Auftrag,
-bei gleicher Position aus der Positions-ID. Offene Vorgänger blockieren auch
-dann, wenn sie weggefiltert wurden. Startbereit ist der nächste offene Schritt
+In der Liste und der API gilt eine Tätigkeit bereits bei einer positiven
+Nettobuchung als abgeschlossen, auch wenn die Sollmenge noch nicht erreicht
+ist. Maßgeblich ist die Dolibarr-Lagerpräzision. Eine vollständig
+zurückgenommene Teilbuchung blockiert nachfolgende offene Tätigkeiten wieder.
+Die Reihenfolge ergibt sich aus der Position im Auftrag, bei gleicher Position
+aus der Positions-ID. Offene Vorgänger blockieren auch dann, wenn sie
+weggefiltert wurden. Startbereit ist der nächste offene Schritt
 bei vollständig kommissioniertem Material, ohne kommissionierpflichtiges
 Material oder wenn in der Leistung **MRP - Tätigkeit ohne Material möglich**
 aktiviert ist. Die Ausnahme überspringt nur die Materialprüfung.
@@ -86,6 +89,44 @@ Auftragspositions-ID), `manufacturing_order` (`id`, `ref`), `position`,
 den Filtern: geplanter Start (leere Werte zuletzt), Auftragsreferenz,
 Auftrags-ID, Position und Positions-ID. Leere Ergebnisse liefern `200` mit
 `[]`; ungültige Filter `400`; fehlendes Leserecht `403`.
+
+### Fertigungsauftrag bei vollständiger Produktion automatisch schließen
+
+In der Moduladministration von **MRPBDEPICKING** gibt es den Schalter **Beim
+Auto-Schließen nur produzierte Mengen prüfen**. Ein Klick speichert die
+Einstellung sofort. Ist Ajax in Dolibarr deaktiviert, wird stattdessen das
+Formular mit **Speichern** angezeigt. Der Schalter ist standardmäßig aus;
+dann gilt unverändert die Dolibarr-Standardprüfung.
+
+Ist der Schalter an und **Automatisch schließen** bei der Buchung aktiv,
+wechselt der Auftrag auf **Produziert**, sobald jede geplante Ausgabeposition
+ihre Sollmenge erreicht hat. Offene Material- oder Leistungsbuchungen
+verhindern das Schließen nicht und werden nicht automatisch nachgebucht.
+Produktionskorrekturen werden bei der Nettomenge berücksichtigt.
+
+Die Regel gilt für die Produktionsmaske und für Buchungen auf vorhandene
+Planpositionen über `POST /mos/{id}/produceandconsume` und
+`POST /mos/{id}/produceandconsumeall` (Dolibarr-Recht `mrp/write`).
+`autoclose: 0`, `autoclose: false` oder ein abgewähltes Kontrollkästchen
+lassen den Auftrag offen. Wird `autoclose` in REST weggelassen, gilt die
+Dolibarr-Vorgabe: Auto-Schließen ist aktiv.
+Werden die Planpositionen mit `produceandconsumeall` und beiden Arrays erst
+angelegt und im selben Aufruf gebucht, bleibt dieser Sonderfall unverändert.
+Die Regel greift weder rückwirkend noch bei Demontageaufträgen oder beim
+manuellen Schließen bzw. Wiederöffnen.
+
+### Projektpflicht bei der Freigabe
+
+Der Schalter **Fertigungsaufträge nur mit zugeordnetem Projekt freigeben** ist
+standardmäßig aus. Ist er aktiv, sind Zuordnen, Wechseln und Entfernen des
+Projekts nur im Status **Entwurf** möglich. Für die Freigabe muss ein
+vorhandenes Projekt zugeordnet sein. Das gilt auch für Sammelfreigaben,
+REST und den Nachschub. Im Nachschub wird eine Freigabe ohne Projekt
+abgelehnt; ein Entwurf kann separat ohne Projekt angelegt werden.
+
+Bestehende Aufträge werden beim Aktivieren nicht verändert. Bei bereits
+freigegebenen Aufträgen ohne Projekt kann die Zuordnung erst nach einer
+nach Dolibarr-Standard zulässigen Rückkehr zum Entwurf nachgeholt werden.
 
 ### BDE-PIN
 
@@ -130,21 +171,28 @@ MRPBDEPICKING_TEST_PIN=1 DOLIBARR_DOCUMENT_ROOT=/pfad/zu/htdocs \
   php /pfad/zu/htdocs/custom/mrpbdepicking/test/phpunit/bdepin.php
 ```
 
+### Lagerkennzeichnung
+
+Auf der Lagerkarte steht das optionale Ja/Nein-Feld **Kein Standardlager**
+(`mrp_nodefaultwarehouse`). Der Standardwert ist **Nein**. Das Feld dient
+nur der Kennzeichnung und ändert die automatische Lagerauswahl nicht.
+
 ### Update von 1.0 auf 1.1 (in Entwicklung)
 
-Bei Neuinstallation werden Extrafeld, Menü, PIN-Tabelle und Profil-Tab
-regulär angelegt. Bei einem
-bestehenden Modul das gezielte Update statt einer Deaktivierung und
-Reaktivierung ausführen. Nach Prüfung der Zielinstanz und des Mandanten:
+Bei Neuinstallation werden die Extrafelder, das Menü, die PIN-Tabelle und
+der Profil-Tab regulär angelegt. Bei einem bestehenden Modul das gezielte
+Update statt einer Deaktivierung und Reaktivierung ausführen. Nach Prüfung
+der Zielinstanz und des Mandanten:
 
 ```sh
 MRPBDEPICKING_APPLY_UPGRADE_1_1=1 DOLIBARR_DOCUMENT_ROOT=/pfad/zu/htdocs \
   php /pfad/zu/htdocs/custom/mrpbdepicking/scripts/upgrade_1_1.php 1
 ```
 
-`1` ist die erwartete Mandanten-ID. Das Skript ergänzt Extrafeld, Menüeintrag,
-PIN-Tabelle und Profil-Tab und kann sicher erneut ausgeführt werden. Das Extrafeld ist
-standardmäßig **Nein**. Bei `000_SLS_Ruest` muss es auf der Leistung
+`1` ist die erwartete Mandanten-ID. Das Skript ergänzt die Extrafelder für
+Leistungen und Warenlager, den Menüeintrag, die PIN-Tabelle, den Profil-Tab
+und die Fertigungs-Hooks und -Trigger und kann sicher erneut ausgeführt werden.
+Das Leistungsfeld ist standardmäßig **Nein**. Bei `000_SLS_Ruest` muss es auf der Leistung
 ausdrücklich aktiviert werden. Der oben genannte SQLite-Regressionstest prüft
 auch den neuen Endpunkt und die gemeinsame Freigabelogik.
 

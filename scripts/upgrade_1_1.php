@@ -24,7 +24,7 @@ if ((int) $argv[1] !== (int) $conf->entity || !isModEnabled('mrpbdepicking')) {
 }
 
 $module = new modMrpBdePicking($db);
-if ($module->installActivityExtraField() <= 0) {
+if ($module->installActivityExtraField() <= 0 || $module->installWarehouseExtraField() <= 0) {
 	throw new RuntimeException($module->error);
 }
 if ($module->installPinTable() <= 0) {
@@ -34,6 +34,12 @@ foreach ($module->tabs as $index => $tab) {
 	if (dolibarr_set_const($db, $module->const_name.'_TABS_'.$index, $tab, 'chaine', 0, '', $conf->entity) <= 0) {
 		throw new RuntimeException('Could not register the BDE PIN profile tab.');
 	}
+}
+if (dolibarr_set_const($db, $module->const_name.'_HOOKS', json_encode($module->module_parts['hooks']['data'], JSON_THROW_ON_ERROR), 'chaine', 0, '', $conf->entity) <= 0) {
+	throw new RuntimeException('Could not register the manufacturing production hooks.');
+}
+if (dolibarr_set_const($db, $module->const_name.'_TRIGGERS', (string) $module->module_parts['triggers'], 'chaine', 0, '', $conf->entity) <= 0) {
+	throw new RuntimeException('Could not register the manufacturing order triggers.');
 }
 
 $module->menu = array_filter($module->menu, static fn ($entry) => $entry['leftmenu'] === 'mrpbdepicking_activities');
@@ -56,4 +62,4 @@ if (!$menuExists && $module->insert_menus() !== 0) {
 }
 
 $db->close();
-print "MrpBdePicking 1.1: activity extra field, menu and BDE PIN profile installed.\n";
+print "MrpBdePicking 1.1: activity menu, activity and warehouse extra fields, BDE PIN profile, manufacturing hooks and triggers installed.\n";
