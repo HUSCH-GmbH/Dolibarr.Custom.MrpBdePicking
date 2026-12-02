@@ -44,6 +44,17 @@ MrpBdePickingAboutPage = MrpBdePicking about page
 
 #
 # moPicking_list.php
+
+MrpPickingPoint = Picking point
+MrpPickingPointCreate = Create picking point
+MrpPickingPointDelete = Delete picking point
+MrpPickingPointConfirmDelete = Delete the picking point for this manufacturing order?
+MrpPickingPointCannotCreate = A picking point can only be created for a validated or in-progress manufacturing order.
+MrpPickingPointCannotDelete = An existing picking point can only be deleted while the manufacturing order is a draft.
+MrpPickingPointProjectLocked = Delete the picking point before changing the project assignment.
+MrpPickingPointReadOnly = The picking point is read only. Use the dedicated action to create it.
+MrpPickingPointOrderMissing = Manufacturing order not found.
+MrpPickingPointFailed = The picking point could not be processed.
 #
 ListOfManufacturingOrdersWithConsumableProducts = Picking list for products on stock
 

@@ -464,7 +464,8 @@ class modMrpBdePicking extends DolibarrModules
 		//$result5=$extrafields->addExtraField('mrpbdepicking_myattr5', "New Attr 5 label", 'text',    1, 10, 'user',         0, 0, '', '', 1, '', 0, 0, '', '', 'mrpbdepicking@mrpbdepicking', 'isModEnabled("mrpbdepicking")');
 
 		// Permissions
-		if ($this->installActivityExtraField() <= 0 || $this->installWarehouseExtraField() <= 0) {
+		if ($this->installActivityExtraField() <= 0 || $this->installWarehouseExtraField() <= 0
+			|| $this->installPickingPointExtraField() <= 0) {
 			return -1;
 		}
 
@@ -565,6 +566,33 @@ class modMrpBdePicking extends DolibarrModules
 		);
 		if ($result <= 0) {
 			$this->error = $extrafields->error ?: 'Could not install the MRP warehouse extra field';
+			dol_syslog(__METHOD__.': '.$this->error, LOG_ERR);
+		}
+
+		return $result;
+	}
+
+	public function installPickingPointExtraField(): int
+	{
+		require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+		require_once __DIR__.'/../../class/mopickingpoint.class.php';
+
+		$extrafields = new ExtraFields($this->db);
+		$result = $extrafields->addExtraField(
+			MoPickingPoint::FIELD,
+			'MrpPickingPoint',
+			'int',
+			900,
+			'',
+			'mrp_mo',
+			perms: '(0)',
+			list: '-5',
+			langfile: 'mrpbdepicking@mrpbdepicking',
+			enabled: 'isModEnabled("mrpbdepicking")',
+			emptyonclone: 1
+		);
+		if ($result <= 0) {
+			$this->error = $extrafields->error ?: 'Could not install the MRP picking point extra field';
 			dol_syslog(__METHOD__.': '.$this->error, LOG_ERR);
 		}
 

@@ -24,7 +24,8 @@ if ((int) $argv[1] !== (int) $conf->entity || !isModEnabled('mrpbdepicking')) {
 }
 
 $module = new modMrpBdePicking($db);
-if ($module->installActivityExtraField() <= 0 || $module->installWarehouseExtraField() <= 0) {
+if ($module->installActivityExtraField() <= 0 || $module->installWarehouseExtraField() <= 0
+	|| $module->installPickingPointExtraField() <= 0) {
 	throw new RuntimeException($module->error);
 }
 if ($module->installPinTable() <= 0) {
@@ -62,4 +63,4 @@ if (!$menuExists && $module->insert_menus() !== 0) {
 }
 
 $db->close();
-print "MrpBdePicking 1.1: activity menu, activity and warehouse extra fields, BDE PIN profile, manufacturing hooks and triggers installed.\n";
+print "MrpBdePicking 1.1: activity menu, activity, warehouse and picking point extra fields, BDE PIN profile, manufacturing hooks and triggers installed.\n";

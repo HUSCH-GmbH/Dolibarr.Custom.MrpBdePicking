@@ -22,6 +22,7 @@ require_once DOL_DOCUMENT_ROOT . '/mrp/class/mo.class.php';
 require_once DOL_DOCUMENT_ROOT . '/projet/class/project.class.php';
 require_once __DIR__.'/mobde.class.php';
 require_once __DIR__.'/mopickingline.class.php';
+require_once __DIR__.'/mopickingpoint.class.php';
 require_once __DIR__.'/moactivitylist.class.php';
 
 // Register before Restler decodes or logs the body, even if the module is disabled.
@@ -81,6 +82,42 @@ class MrpBdePicking extends DolibarrApi
         if (!$verified) {
             throw new RestException(403, 'PIN verification failed');
         }
+    }
+
+    /**
+     * Assign a picking point or return the existing number.
+     *
+     * @param int $id Manufacturing order ID
+     * @return array{id:int,mrp_pickingpoint:int}
+     * @throws RestException
+     * @url POST mos/{id}/pickingpoint
+     * @status 200
+     */
+    public function createMoPickingPoint($id)
+    {
+        global $langs;
+
+        $user = DolibarrApiAccess::$user;
+        if (!isModEnabled('mrpbdepicking') || !$user || !MoPickingPoint::canWrite($user)) {
+            throw new RestException(403);
+        }
+        $orderId = (int) $id;
+        if ($orderId <= 0) {
+            throw new RestException(400);
+        }
+        if (!self::_checkAccessToResource('mrp', $orderId, 'mrp_mo')) {
+            throw new RestException(404, MoPickingPoint::message($langs, 'MrpPickingPointOrderMissing'));
+        }
+
+        try {
+            $number = (new MoPickingPoint($this->db))->assign($user, $orderId);
+        } catch (DomainException $exception) {
+            throw new RestException($exception->getCode(), MoPickingPoint::message($langs, $exception->getMessage()));
+        } catch (RuntimeException $exception) {
+            throw new RestException(500, MoPickingPoint::message($langs, MoPickingPoint::FAILED));
+        }
+
+        return array('id' => $orderId, 'mrp_pickingpoint' => $number);
     }
 
     /**

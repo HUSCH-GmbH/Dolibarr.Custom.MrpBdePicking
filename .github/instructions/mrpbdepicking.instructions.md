@@ -42,6 +42,9 @@ Sie stellen ausschließlich modul-spezifische Ergänzungen dar und dürfen `AGEN
 - Für jede API-Operation dokumentieren, welches Recht erforderlich ist.
 - Sonderfälle (z. B. gemeinsame Rechte für Dictionary-Endpunkte) explizit dokumentieren.
 - `GET /mrpbdepicking/moactivities`: internes Konto mit `mrp/read`, ausschließlich lesend.
+- `POST /mrpbdepicking/mos/{id}/pickingpoint`: internes Konto mit `mrp/write`
+  und Zugriff auf den Fertigungsauftrag; vergibt eine Nummer oder liefert die
+  vorhandene zurück. Löschen nur über die Auftragskarte im Entwurf.
 - `POST /mrpbdepicking/pin/verify`: nur das durch `DOLAPIKEY` authentifizierte
   interne Konto mit `mrp/read`; keine separate Benutzer-ID und keine Geheimnisse
   in Antworten. Der PIN ist ein Zugangsnachweis, keine CRUD-Ressource.

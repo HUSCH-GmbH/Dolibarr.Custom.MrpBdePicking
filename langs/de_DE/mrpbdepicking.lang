@@ -51,6 +51,17 @@ QtyToConsum = Benötigte Anzahl
 QtyInWarehouse = Aktueller Lagerbestand
 WarehouseToConsume = Aus Warenlager
 
+MrpPickingPoint = Kommissionierplatz
+MrpPickingPointCreate = Kommissionierplatz erstellen
+MrpPickingPointDelete = Kommissionierplatz löschen
+MrpPickingPointConfirmDelete = Soll der Kommissionierplatz dieses Fertigungsauftrags gelöscht werden?
+MrpPickingPointCannotCreate = Ein Kommissionierplatz kann nur für einen freigegebenen oder laufenden Fertigungsauftrag erstellt werden.
+MrpPickingPointCannotDelete = Ein vorhandener Kommissionierplatz kann nur im Entwurf gelöscht werden.
+MrpPickingPointProjectLocked = Die Projektzuordnung kann erst nach dem Löschen des Kommissionierplatzes geändert werden.
+MrpPickingPointReadOnly = Der Kommissionierplatz ist schreibgeschützt. Verwenden Sie die vorgesehene Aktion zum Erstellen.
+MrpPickingPointOrderMissing = Fertigungsauftrag nicht gefunden.
+MrpPickingPointFailed = Der Kommissionierplatz konnte nicht verarbeitet werden.
+
 MrpActivityList = Tätigkeitsliste
 MrpActivityReady = Startbereit
 MrpActivityNextPerOrder = Nächste je Auftrag

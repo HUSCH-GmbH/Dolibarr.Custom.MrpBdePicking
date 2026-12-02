@@ -130,6 +130,36 @@ Bestehende Aufträge werden beim Aktivieren nicht verändert. Bei bereits
 freigegebenen Aufträgen ohne Projekt kann die Zuordnung erst nach einer
 nach Dolibarr-Standard zulässigen Rückkehr zum Entwurf nachgeholt werden.
 
+### Kommissionierplatz am Fertigungsauftrag
+
+Interne Benutzer mit `mrp/write` können auf der Auftragskarte und im
+Produktionstab freigegebener oder laufender Fertigungsaufträge einen
+**Kommissionierplatz erstellen**. Die
+Nummer wird nur einmal vergeben und im schreibgeschützten Extrafeld
+`mrp_pickingpoint` angezeigt. Je Mandant und Projekt gilt: höchste vorhandene
+Nummer plus eins, beginnend bei 1. Aufträge ohne Projekt haben je Mandant eine
+eigene Nummernfolge. Wird die höchste Nummer gelöscht, kann sie erneut
+vergeben werden.
+
+Solange die Nummer vorhanden ist, bleibt die Projektzuordnung gesperrt,
+auch wenn kein Projekt zugeordnet ist. Im Entwurf lässt sich die Nummer
+nach Bestätigung über **Kommissionierplatz löschen** entfernen. Kopien
+eines Fertigungsauftrags erhalten keine Nummer.
+
+`POST /mrpbdepicking/mos/{id}/pickingpoint` benötigt dieselben Rechte und
+keinen Request-Body. Die Antwort ist HTTP `200` mit
+`{"id":123,"mrp_pickingpoint":1}`. Ein Wiederholungsaufruf gibt die vorhandene
+Nummer unverändert zurück. Ist noch keine Nummer vorhanden und der Status
+erlaubt keine Vergabe, antwortet der Endpunkt mit `409`. Nicht zugängliche
+oder unbekannte Aufträge liefern `404`. Löschen ist nicht über die API möglich.
+
+Nach dem Upgrade kann der Regressionstest in der geprüften Testinstanz
+ausgeführt werden. Die Testaufträge werden nicht gespeichert:
+
+```sh
+MRPBDEPICKING_TEST_PICKING_POINT=1 php test/phpunit/mopickingpoint.php
+```
+
 ### BDE-PIN
 
 Interne Benutzer mit MRP-Leserecht setzen oder ändern ihren PIN in ihrem
@@ -192,8 +222,9 @@ MRPBDEPICKING_APPLY_UPGRADE_1_1=1 DOLIBARR_DOCUMENT_ROOT=/pfad/zu/htdocs \
 ```
 
 `1` ist die erwartete Mandanten-ID. Das Skript ergänzt die Extrafelder für
-Leistungen und Warenlager, den Menüeintrag, die PIN-Tabelle, den Profil-Tab
-und die Fertigungs-Hooks und -Trigger und kann sicher erneut ausgeführt werden.
+Leistungen, Warenlager und den Kommissionierplatz, den Menüeintrag, die
+PIN-Tabelle, den Profil-Tab und die Fertigungs-Hooks und -Trigger. Es kann
+sicher erneut ausgeführt werden.
 Das Leistungsfeld ist standardmäßig **Nein**. Bei `000_SLS_Ruest` muss es auf der Leistung
 ausdrücklich aktiviert werden. Der oben genannte SQLite-Regressionstest prüft
 auch den neuen Endpunkt und die gemeinsame Freigabelogik.
