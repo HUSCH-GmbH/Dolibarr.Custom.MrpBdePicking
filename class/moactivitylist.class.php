@@ -11,8 +11,10 @@ class MoActivityList
 {
 	const EXTRA_FIELD = 'mrpbdepicking_without_material';
 	const MAX_LIMIT = 500;
+	const MAX_LIST_LIMIT = 5000;
 	const VIEWS = array('all', 'next', 'ready');
 	const MATERIAL_FILTERS = array('all', 'complete', 'open', 'not_required');
+	const SORT_FIELDS = array('mo_ref', 'produced_product_ref', 'line_position', 'service_ref', 'workstation_ref', 'planned_qty', 'booked_qty', 'activity_status', 'material_status', 'date_start_planned', 'date_end_planned');
 
 	private DoliDB $db;
 
@@ -52,11 +54,53 @@ class MoActivityList
 	 */
 	public function fetch(string $view, string $material, array $workstationIds, int $limit, int $page, string $orderSearch = '', string $serviceSearch = '', bool $lookAhead = false): array
 	{
+		$this->validatePagination($limit, $page, self::MAX_LIMIT);
+		$sql = $this->buildFilteredQuery($view, $material, $workstationIds, $orderSearch, $serviceSearch);
+		return $this->fetchRows($sql, $limit + (int) $lookAhead, $limit * $page);
+	}
+
+	/**
+	 * @param int[] $workstationIds
+	 * @return array{rows: array[], total: int|string, page: int}
+	 */
+	public function fetchListPage(string $view, string $material, array $workstationIds, int $limit, int $page, string $orderSearch, string $serviceSearch, string $sortfield, string $sortorder, ?MoActivityProduct $productFields = null): array
+	{
+		$this->validatePagination($limit, $page, self::MAX_LIST_LIMIT);
+		$sortExpression = $productFields?->getSortExpression($sortfield);
+		if ((!in_array($sortfield, self::SORT_FIELDS, true) && $sortExpression === null) || !in_array($sortorder, array('ASC', 'DESC'), true)) {
+			throw new InvalidArgumentException('Invalid activity list sort');
+		}
+
+		$sql = $this->buildFilteredQuery($view, $material, $workstationIds, $orderSearch, $serviceSearch, true);
+		$total = '';
+		if (!getDolGlobalInt('MAIN_DISABLE_FULL_SCANLIST')) {
+			$result = $this->query('SELECT COUNT(*) AS total FROM ('.$sql.') AS filtered_activities');
+			$total = (int) $this->db->fetch_object($result)->total;
+			$this->db->free($result);
+			if ($page * $limit >= $total) {
+				$page = 0;
+			}
+		}
+
+		$rows = $this->fetchRows($sql, $limit + 1, $limit * $page, $sortExpression ?? $sortfield, $sortorder);
+		if ($total === '' && $page > 0 && !$rows) {
+			$page = 0;
+			$rows = $this->fetchRows($sql, $limit + 1, 0, $sortExpression ?? $sortfield, $sortorder);
+		}
+		return array('rows' => $rows, 'total' => $total, 'page' => $page);
+	}
+
+	private function validatePagination(int $limit, int $page, int $maxLimit): void
+	{
+		if ($limit < 1 || $limit > $maxLimit || $page < 0 || $page > intdiv(PHP_INT_MAX - $limit - 1, $limit)) {
+			throw new InvalidArgumentException('Invalid activity pagination');
+		}
+	}
+
+	private function buildFilteredQuery(string $view, string $material, array $workstationIds, string $orderSearch, string $serviceSearch, bool $withLinkData = false): string
+	{
 		if (!in_array($view, self::VIEWS, true) || !in_array($material, self::MATERIAL_FILTERS, true)) {
 			throw new InvalidArgumentException('Invalid activity view or material filter');
-		}
-		if ($limit < 1 || $limit > self::MAX_LIMIT || $page < 0 || $page > intdiv(PHP_INT_MAX - $limit - 1, $limit)) {
-			throw new InvalidArgumentException('Invalid activity pagination');
 		}
 
 		$prefix = MAIN_DB_PREFIX;
@@ -66,12 +110,17 @@ class MoActivityList
 		$productType = Product::TYPE_PRODUCT;
 		$activeStatuses = Mo::STATUS_VALIDATED.','.Mo::STATUS_INPROGRESS;
 		$orderEntities = getEntity('mo');
+		$productEntities = getEntity('product');
 		$workstationEntities = getEntity('workstation');
 		$extraField = self::EXTRA_FIELD;
+		$orderLinkFields = $withLinkData ? ', status, label, qty' : '';
+		$plannedLinkFields = $withLinkData ? ', mo.status AS mo_status, mo.label AS mo_label, mo.qty AS mo_qty' : '';
+		$activityLinkFields = $withLinkData ? ', s.mo_status, s.mo_label, s.mo_qty, target.tosell, target.tobuy,
+				target.stockable_product, target.barcode, target.tobatch, target.sell_or_eat_by_mandatory' : '';
 
 		// Evaluate all positions of each order before applying service or workstation filters.
 		$sql = "WITH active_orders AS (
-			SELECT rowid, ref, date_start_planned
+			SELECT rowid, ref, fk_product, date_start_planned, date_end_planned$orderLinkFields
 			FROM {$prefix}mrp_mo
 			WHERE entity IN ($orderEntities) AND status IN ($activeStatuses) AND mrptype = 0";
 		if ($orderSearch !== '') {
@@ -85,7 +134,8 @@ class MoActivityList
 			WHERE c.role = 'consumed' AND c.fk_mrp_production > 0
 			GROUP BY c.fk_mo, c.fk_mrp_production
 		), planned AS (
-			SELECT l.rowid AS line_id, mo.rowid AS mo_id, mo.ref AS mo_ref, mo.date_start_planned,
+			SELECT l.rowid AS line_id, mo.rowid AS mo_id, mo.ref AS mo_ref, mo.fk_product AS produced_product_id,
+				mo.date_start_planned, mo.date_end_planned$plannedLinkFields,
 				l.position AS line_position, p.rowid AS service_id, p.ref AS service_ref, p.label AS service_label,
 				p.fk_product_type AS product_type, l.fk_default_workstation, l.disable_stock_change,
 				l.qty AS planned_qty, COALESCE(tChild.qty_consumed, 0) AS booked_qty, $remaining AS remaining_qty
@@ -110,9 +160,10 @@ class MoActivityList
 				) AS predecessors_complete
 			FROM service_progress
 		), activities AS (
-			SELECT s.line_id, s.mo_id, s.mo_ref, s.date_start_planned, s.line_position,
+			SELECT s.line_id, s.mo_id, s.mo_ref, s.date_start_planned, s.date_end_planned, s.line_position,
+				target.rowid AS produced_product_id, target.ref AS produced_product_ref, target.label AS produced_product_label,
 				s.service_id, s.service_ref, s.service_label, s.planned_qty, s.booked_qty,
-				COALESCE(ef.$extraField, 0) AS without_material,
+				COALESCE(ef.$extraField, 0) AS without_material$activityLinkFields,
 				w.rowid AS workstation_id, w.ref AS workstation_ref, w.label AS workstation_label,
 				CASE WHEN m.material_open IS NULL THEN 'not_required'
 					WHEN m.material_open = 0 THEN 'complete' ELSE 'open' END AS material_status,
@@ -124,6 +175,7 @@ class MoActivityList
 			LEFT JOIN material m ON m.mo_id = s.mo_id
 			LEFT JOIN {$prefix}product_extrafields ef ON ef.fk_object = s.service_id
 			LEFT JOIN {$prefix}workstation_workstation w ON w.rowid = s.fk_default_workstation AND w.entity IN ($workstationEntities)
+			LEFT JOIN {$prefix}product target ON target.rowid = s.produced_product_id AND target.entity IN ($productEntities) AND target.fk_product_type = $productType
 		)
 		SELECT * FROM activities WHERE 1 = 1";
 		if ($view === 'ready') {
@@ -140,20 +192,28 @@ class MoActivityList
 		if ($serviceSearch !== '') {
 			$sql .= natural_search(array('service_ref', 'service_label'), $serviceSearch);
 		}
-		$sql .= ' ORDER BY CASE WHEN date_start_planned IS NULL THEN 1 ELSE 0 END, date_start_planned, mo_ref, mo_id, line_position, line_id';
-		$sql .= $this->db->plimit($limit + (int) $lookAhead, $limit * $page);
+		return $sql;
+	}
 
-		$result = $this->db->query($sql);
-		if (!$result) {
-			dol_syslog(__METHOD__.': '.$this->db->lasterror(), LOG_ERR);
-			throw new RuntimeException('Cannot load manufacturing activities');
+	private function fetchRows(string $sql, int $limit, int $offset, string $sortfield = 'date_start_planned', string $sortorder = 'ASC'): array
+	{
+		$sql .= ' ORDER BY ';
+		if (in_array($sortfield, array('date_start_planned', 'date_end_planned', 'produced_product_ref'), true)) {
+			$sql .= 'CASE WHEN '.$sortfield.' IS NULL THEN 1 ELSE 0 END, ';
 		}
+		$sql .= $sortfield.' '.$sortorder;
+		$sql .= ', mo_ref, mo_id, line_position, line_id';
+		$sql .= $this->db->plimit($limit, $offset);
 
+		$result = $this->query($sql);
 		$rows = array();
 		while ($row = $this->db->fetch_object($result)) {
-			$rows[] = array(
+			$activity = array(
 				'id' => (int) $row->line_id,
 				'manufacturing_order' => array('id' => (int) $row->mo_id, 'ref' => $row->mo_ref),
+				'produced_product' => $row->produced_product_id === null ? null : array(
+					'id' => (int) $row->produced_product_id, 'ref' => $row->produced_product_ref, 'label' => $row->produced_product_label,
+				),
 				'position' => (int) $row->line_position,
 				'service' => array('id' => (int) $row->service_id, 'ref' => $row->service_ref, 'label' => $row->service_label),
 				'planned_qty' => (float) $row->planned_qty,
@@ -162,13 +222,34 @@ class MoActivityList
 				'material_status' => $row->material_status,
 				'without_material' => (int) $row->without_material === 1,
 				'planned_start' => $row->date_start_planned !== null ? $this->db->jdate($row->date_start_planned) : null,
+				'planned_end' => $row->date_end_planned !== null ? $this->db->jdate($row->date_end_planned) : null,
 				'workstation' => $row->workstation_id !== null
 					? array('id' => (int) $row->workstation_id, 'ref' => $row->workstation_ref, 'label' => $row->workstation_label)
 					: null,
 			);
+			if (isset($row->mo_status)) {
+				$activity['manufacturing_order'] += array('status' => (int) $row->mo_status, 'label' => $row->mo_label, 'qty' => (float) $row->mo_qty);
+				if ($activity['produced_product'] !== null) {
+					$activity['produced_product'] += array(
+						'tosell' => (int) $row->tosell, 'tobuy' => (int) $row->tobuy, 'stockable_product' => (int) $row->stockable_product,
+						'barcode' => $row->barcode, 'tobatch' => (int) $row->tobatch, 'sell_or_eat_by_mandatory' => (int) $row->sell_or_eat_by_mandatory,
+					);
+				}
+			}
+			$rows[] = $activity;
 		}
 		$this->db->free($result);
 
 		return $rows;
+	}
+
+	private function query(string $sql)
+	{
+		$result = $this->db->query($sql);
+		if (!$result) {
+			dol_syslog(__METHOD__.': '.$this->db->lasterror(), LOG_ERR);
+			throw new RuntimeException('Cannot load manufacturing activities');
+		}
+		return $result;
 	}
 }

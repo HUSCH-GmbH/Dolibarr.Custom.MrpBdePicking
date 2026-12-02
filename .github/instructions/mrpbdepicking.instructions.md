@@ -42,6 +42,8 @@ Sie stellen ausschließlich modul-spezifische Ergänzungen dar und dürfen `AGEN
 - Für jede API-Operation dokumentieren, welches Recht erforderlich ist.
 - Sonderfälle (z. B. gemeinsame Rechte für Dictionary-Endpunkte) explizit dokumentieren.
 - `GET /mrpbdepicking/moactivities`: internes Konto mit `mrp/read`, ausschließlich lesend.
+  `include_product_details=1` erfordert zusätzlich `product/read`; die Ausgabe
+  der Artikeldetails berücksichtigt die Dolibarr-Rechte je Feld.
 - `POST /mrpbdepicking/mos/{id}/pickingpoint`: internes Konto mit `mrp/write`
   und Zugriff auf den Fertigungsauftrag; vergibt eine Nummer oder liefert die
   vorhandene zurück. Löschen nur über die Auftragskarte im Entwurf.

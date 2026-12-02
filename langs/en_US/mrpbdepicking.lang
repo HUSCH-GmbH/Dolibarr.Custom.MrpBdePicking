@@ -78,6 +78,7 @@ MrpActivityWithoutMaterialShort = Can proceed without material clearance
 MrpNoDefaultWarehouse = Not a default warehouse
 MrpActivityInvalidFilter = The filters or page selection are invalid.
 MrpActivityLoadError = Manufacturing activities could not be loaded.
+MrpActivityProductLoadError = Produced product details could not be loaded.
 MrpActivityWorkstationsLoadError = Workstations could not be loaded.
 
 MrpBdePinLogin = MRP - PIN Login

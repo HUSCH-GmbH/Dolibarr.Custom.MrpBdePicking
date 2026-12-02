@@ -136,6 +136,13 @@ echo "mopickinglines: OK\n";
 $user->rights->mrp->read = true;
 $db->query('ALTER TABLE llx_product ADD fk_product_type INTEGER');
 $db->query('ALTER TABLE llx_product ADD label TEXT');
+$db->query('ALTER TABLE llx_product ADD entity INTEGER DEFAULT 1');
+$db->query('ALTER TABLE llx_product ADD tosell INTEGER');
+$db->query('ALTER TABLE llx_product ADD tobuy INTEGER');
+$db->query('ALTER TABLE llx_product ADD stockable_product INTEGER DEFAULT 1');
+$db->query('ALTER TABLE llx_product ADD barcode TEXT');
+$db->query('ALTER TABLE llx_product ADD tobatch INTEGER DEFAULT 0');
+$db->query('ALTER TABLE llx_product ADD sell_or_eat_by_mandatory INTEGER DEFAULT 0');
 $db->query('ALTER TABLE llx_mrp_production ADD position INTEGER');
 $db->query('ALTER TABLE llx_mrp_production ADD fk_default_workstation INTEGER');
 $db->query('ALTER TABLE llx_mrp_production ADD disable_stock_change INTEGER DEFAULT 0');
@@ -152,6 +159,10 @@ $db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref, date_st
 	(103, 1, 3, 0, 'MO-PRODUCED', NULL), (104, 2, 1, 0, 'MO-OTHER-ENTITY', NULL),
 	(105, 1, 0, 0, 'MO-DRAFT', NULL), (106, 1, 9, 0, 'MO-CANCELED', NULL),
 	(107, 1, 1, 1, 'MO-DISASSEMBLY', NULL)");
+$db->query("UPDATE llx_product SET fk_product_type = 0, label = 'Fertigteil', stockable_product = 0 WHERE rowid = 30");
+$db->query("INSERT INTO llx_product (rowid, ref, label, fk_product_type, entity) VALUES (31, 'OTHER-PRODUCT', 'Other entity', 0, 2)");
+$db->query("UPDATE llx_mrp_mo SET fk_product = 30, date_end_planned = '2026-12-01 15:00:00' WHERE rowid = 101");
+$db->query('UPDATE llx_mrp_mo SET fk_product = 31 WHERE rowid = 102');
 $db->query("INSERT INTO llx_mrp_production
 	(rowid, fk_mo, fk_product, qty, role, fk_mrp_production, position, fk_default_workstation, disable_stock_change) VALUES
 	(111, 101, 50, 1, 'toconsume', NULL, 10, 4, 1),
@@ -179,6 +190,10 @@ checkPickingLines(array('open', 'open', 'open', 'not_required'), array_column($a
 checkPickingLines(array('id' => 4, 'ref' => 'PREP', 'label' => 'Preparation'), $all[0]['workstation'], 'Workstation response');
 checkPickingLines(null, $all[3]['workstation'], 'Workstations are scoped to the current entity');
 checkPickingLines(0.5, $all[0]['booked_qty'], 'Only consumption records for the same order and position count');
+checkPickingLines(array('id' => 30, 'ref' => 'MADE-PRODUCT', 'label' => 'Fertigteil'), $all[0]['produced_product'], 'Produced product is selected from the order, never from the activity service');
+checkPickingLines($db->jdate('2026-12-01 15:00:00'), $all[0]['planned_end'], 'Scheduled end comes from the manufacturing order');
+checkPickingLines(null, $all[3]['planned_end'], 'A missing scheduled end stays null');
+checkPickingLines(null, $all[3]['produced_product'], 'A product of another entity is not exposed and the activity remains listed');
 checkPickingLines(array(111, 113, 114), array_column($api->getMoActivities(workstation_ids: '7,4,7'), 'id'), 'Filter by any selected workstation without duplicates');
 checkPickingLines(array(121), array_column($api->getMoActivities(material: 'not_required'), 'id'), 'No material required filter');
 checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '4,7', limit: 2, page: 1), 'id'), 'Pagination runs after filtering');
@@ -191,6 +206,76 @@ $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role,
 checkPickingLines(array(113), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready', material: 'complete'), 'id'), 'Picking is complete at configured precision and ignores non-stock lines');
 $list = new MoActivityList($db);
 checkPickingLines(array(), $list->fetch('ready', 'all', array(), 10, 0, 'MO2611-0018', 'rüsten'), 'Service search does not hide a blocking predecessor');
+$firstPage = $list->fetchListPage('all', 'complete', array(7), 1, 0, 'MO2611-0018', '', 'service_ref', 'ASC');
+$secondPage = $list->fetchListPage('all', 'complete', array(7), 1, 1, 'MO2611-0018', '', 'service_ref', 'ASC');
+checkPickingLines(2, $firstPage['total'], 'Web list counts all matches before pagination');
+checkPickingLines(array(114, 113), array_column($firstPage['rows'], 'id'), 'Web list sorts before paging and includes the next-page marker row');
+checkPickingLines(array(113), array_column($secondPage['rows'], 'id'), 'Web list applies the same filters and sort to the next page');
+checkPickingLines('waiting_predecessor', $firstPage['rows'][0]['activity_status'], 'Display order cannot change activity sequencing');
+checkPickingLines(Mo::STATUS_VALIDATED, $firstPage['rows'][0]['manufacturing_order']['status'], 'Order link tooltip uses the actual order status');
+checkPickingLines(0, $firstPage['rows'][0]['produced_product']['stockable_product'], 'Article link tooltip uses the actual stock management setting');
+checkPickingLines(0, $list->fetchListPage('all', 'complete', array(7), 1, 3, 'MO2611-0018', '', 'service_ref', 'ASC')['page'], 'Out-of-range web page resets to the first page');
+
+$conf->global->MAIN_DISABLE_FULL_SCANLIST = 1;
+$unscannedPage = $list->fetchListPage('all', 'all', array(), 5000, 1, '', '', 'material_status', 'ASC');
+checkPickingLines('', $unscannedPage['total'], 'No total if full list scans are disabled');
+checkPickingLines(0, $unscannedPage['page'], 'An empty out-of-range page resets even without a total');
+checkPickingLines(array(111, 113, 114, 121), array_column($unscannedPage['rows'], 'id'), 'Native large page size and stable sorting for equal statuses');
+unset($conf->global->MAIN_DISABLE_FULL_SCANLIST);
+
+$db->query("UPDATE llx_mrp_mo SET date_end_planned = '2026-11-29 12:00:00' WHERE rowid = 102");
+$byEnd = $list->fetchListPage('all', 'all', array(), 1, 0, '', '', 'date_end_planned', 'ASC');
+checkPickingLines(array(121, 111), array_column($byEnd['rows'], 'id'), 'Planned end is sorted before web pagination');
+
+checkPickingLinesStatus(400, fn () => $api->getMoActivities(include_product_details: 2));
+checkPickingLinesStatus(403, fn () => $api->getMoActivities(include_product_details: 1));
+$conf->modules['product'] = 'product';
+$conf->global->MAIN_USE_ADVANCED_PERMS = 1;
+$conf->global->PRODUCT_DISABLE_ACCOUNTING = 1;
+$conf->global->PRODUCT_DISABLE_SIZE = 1;
+$conf->global->PRODUCT_DISABLE_SURFACE = 1;
+$conf->global->PRODUCT_DISABLE_VOLUME = 1;
+$user->rights->produit = (object) array('lire' => true);
+$db->query('ALTER TABLE llx_product ADD description TEXT');
+$db->query('ALTER TABLE llx_product ADD finished INTEGER');
+$db->query('ALTER TABLE llx_product ADD weight REAL');
+$db->query('ALTER TABLE llx_product ADD weight_units INTEGER');
+$db->query('ALTER TABLE llx_product ADD fk_country INTEGER');
+$db->query('ALTER TABLE llx_product ADD fk_state INTEGER');
+$db->query('ALTER TABLE llx_product ADD datec TEXT');
+$db->query('ALTER TABLE llx_product ADD tms TEXT');
+$db->query('ALTER TABLE llx_product ADD import_key TEXT');
+$db->query("UPDATE llx_product SET description = 'Zielartikel', weight = 1.25 WHERE rowid = 30");
+$db->query("CREATE TABLE llx_extrafields (rowid INTEGER PRIMARY KEY, name, label, type, size, elementtype, fieldunique, fieldrequired,
+	param, pos, alwayseditable, emptyonclone, perms, langs, list, printable, showintooltip, totalizable, fielddefault, fieldcomputed,
+	entity, enabled, help, aiprompt, css, cssview, csslist, personal_data)");
+$db->query("INSERT INTO llx_extrafields (name, label, type, elementtype, pos, perms, list, fieldcomputed, entity, enabled) VALUES
+	('finish', 'Ausführung', 'varchar', 'product', 1, NULL, '-1', NULL, 1, '1'),
+	('internal', 'Intern', 'varchar', 'product', 2, NULL, '0', NULL, 1, '1'),
+	('protected', 'Restricted', 'varchar', 'product', 3, '0', '1', NULL, 1, '1'),
+	('total_weight', 'Total weight', 'double', 'product', 4, NULL, '1', '2 * \$objectoffield->weight', 1, '1')");
+$db->query('ALTER TABLE llx_product_extrafields ADD finish TEXT');
+$db->query('ALTER TABLE llx_product_extrafields ADD internal TEXT');
+$db->query('ALTER TABLE llx_product_extrafields ADD protected TEXT');
+$db->query('ALTER TABLE llx_product_extrafields ADD total_weight REAL');
+$db->query("INSERT INTO llx_product_extrafields (fk_object, finish, internal, protected) VALUES (30, 'Grau', 'hidden', 'restricted')");
+$db->query("UPDATE llx_product_extrafields SET finish = 'Service' WHERE fk_object = 50");
+$withDetails = $api->getMoActivities(workstation_ids: '7', include_product_details: 1)[0]['produced_product'];
+checkPickingLines('Zielartikel', $withDetails['standard_fields']->description, 'API opt-in returns the target article master data');
+checkPickingLines(array('options_finish' => 'Grau', 'options_total_weight' => 2.5), (array) $withDetails['extrafields'], 'API only returns visible, permitted target extra fields, including computed values');
+checkPickingLines(false, property_exists($withDetails['standard_fields'], 'price'), 'Advanced Dolibarr price permissions are respected');
+$webProducts = new MoActivityProduct($db, $user);
+$webDetails = $webProducts->addDetails($all, array('product.ef.finish'))[0]['produced_product'];
+checkPickingLines(array('options_finish' => 'Grau'), (array) $webDetails['extrafields'], 'Web page only enriches enabled article columns');
+checkPickingLines('Grau', $webProducts->render('product.ef.finish', $webProducts->getColumns()['product.ef.finish'], $webDetails), 'Web page renders target extra fields with Dolibarr formatting');
+$db->query("UPDATE llx_mrp_mo SET fk_product = 10 WHERE rowid = 102");
+$db->query("UPDATE llx_product SET fk_product_type = 0 WHERE rowid = 10");
+$db->query("INSERT INTO llx_product_extrafields (fk_object, finish) VALUES (10, 'Blau')");
+$byFinish = $list->fetchListPage('all', 'all', array(), 1, 0, '', '', 'product.ef.finish', 'ASC', $webProducts);
+checkPickingLines(array(121, 111), array_column($byFinish['rows'], 'id'), 'Target article extra fields sort before pagination');
+unset($conf->modules['product'], $conf->global->MAIN_USE_ADVANCED_PERMS, $conf->global->PRODUCT_DISABLE_ACCOUNTING,
+	$conf->global->PRODUCT_DISABLE_SIZE, $conf->global->PRODUCT_DISABLE_SURFACE, $conf->global->PRODUCT_DISABLE_VOLUME, $user->rights->produit);
+
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES
 	(146, 101, 51, 1, 'consumed', 113), (147, 101, 40, -0.5, 'consumed', 112)");
 checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready', material: 'open'), 'id'), 'Second use of the setup service still open and ready despite the material correction');

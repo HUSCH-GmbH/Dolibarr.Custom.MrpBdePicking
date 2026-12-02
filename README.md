@@ -50,7 +50,19 @@ Unter **MRP → Tätigkeitsliste** stehen die Leistungspositionen validierter un
 laufender Fertigungsaufträge. Die Liste startet mit **Startbereit**. Weitere
 Ansichten sind **Nächste je Auftrag** und **Alle Tätigkeiten**. Materialstatus,
 Auftrag, Leistung und mehrere Workstations lassen sich unabhängig filtern.
-Der Auftragslink führt zur Dolibarr-Produktionsmaske. Die Liste bucht nichts.
+Wie in der Kommissionierliste stehen die Filter im Tabellenkopf. Die
+Spalten lassen sich ein- und ausblenden und über ihre Überschriften sortieren.
+Auftrag und Artikelnummer verwenden die Dolibarr-Standardlinks mit Symbol
+und Tooltip. Der Auftragslink führt zur Produktionsmaske, der Artikellink
+bei vorhandenem Leserecht zur Artikelkarte. Die Liste bucht nichts.
+
+Die Artikelreferenz und das geplante Enddatum stammen vom Fertigungsauftrag,
+nicht von der Leistungsposition. Über die Spaltenauswahl können Benutzer mit
+Artikelleserecht weitere Standard-Stammdaten und die für Artikellisten
+freigegebenen Extrafelder des Zielartikels einblenden. Artikelreferenz,
+geplantes Enddatum und gespeicherte Artikelfelder sind sortierbar.
+Sonderansichten wie Fotos, aktuelle oder virtuelle Bestände und Preisstufen
+werden nicht übernommen.
 
 In der Liste und der API gilt eine Tätigkeit bereits bei einer positiven
 Nettobuchung als abgeschlossen, auch wenn die Sollmenge noch nicht erreicht
@@ -80,17 +92,25 @@ Fertigungsaufträge zurückgegeben, einschließlich abgeschlossener Tätigkeiten
 | `view` | `all` (Standard), `next` (nächste je Auftrag), `ready` (startbereit) |
 | `material` | `all` (Standard), `complete`, `open`, `not_required` |
 | `limit`, `page` | Seitengröße `1`–`500` (Standard `100`), nullbasierte Seitennummer (Standard `0`) |
+| `include_product_details` | `0` (Standard) oder `1`. Mit `1` zusätzlich Standard-Stammdaten und freigegebene Extrafelder des Zielartikels. Benötigt Artikelleserecht (`product/read`). |
 
 Die Antwort ist ein JSON-Array. Je Eintrag enthält es `id` (eindeutige
 Auftragspositions-ID), `manufacturing_order` (`id`, `ref`), `position`,
 `service` (`id`, `ref`, `label`), `planned_qty`, `booked_qty`, `activity_status`
 (`ready`, `waiting_predecessor`, `waiting_material`, `completed`),
 `material_status` (`complete`, `open`, `not_required`), `without_material`
-(Boolean), `planned_start` (Unix-Zeitstempel oder `null`) und `workstation`
-(`id`, `ref`, `label` oder `null`). Sortierung und Paginierung folgen nach
+(Boolean), `planned_start` und `planned_end` (jeweils Unix-Zeitstempel oder
+`null`), `workstation` (`id`, `ref`, `label` oder `null`) und
+`produced_product` (`id`, `ref`, `label` oder `null`). Sortierung und Paginierung folgen nach
 den Filtern: geplanter Start (leere Werte zuletzt), Auftragsreferenz,
 Auftrags-ID, Position und Positions-ID. Leere Ergebnisse liefern `200` mit
 `[]`; ungültige Filter `400`; fehlendes Leserecht `403`.
+
+Beispiel: `GET /mrpbdepicking/moactivities?workstation_ids=4,7&include_product_details=1`.
+Damit enthält ein vorhandener `produced_product` zusätzlich die Objekte
+`standard_fields` (z. B. `description`, `weight`) und `extrafields` mit
+Dolibarr-Schlüsseln der Form `options_<feldname>`. Die verfügbaren Felder
+richten sich nach Konfiguration und Rechten (z. B. bei Preisen).
 
 ### Fertigungsauftrag bei vollständiger Produktion automatisch schließen
 

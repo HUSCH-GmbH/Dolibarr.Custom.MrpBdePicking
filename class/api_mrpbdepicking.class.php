@@ -128,21 +128,33 @@ class MrpBdePicking extends DolibarrApi
      * @param string $material         all (default), complete, open or not_required
      * @param int    $limit            Page size, 1 to 500
      * @param int    $page             Zero-based page number
+     * @param int    $include_product_details  1 to include readable standard and extra fields of the produced product (requires product read)
      * @return array
      * @throws RestException
      *
      * @url GET moactivities
      */
-    public function getMoActivities($workstation_ids = null, $view = 'all', $material = 'all', $limit = 100, $page = 0)
+    public function getMoActivities($workstation_ids = null, $view = 'all', $material = 'all', $limit = 100, $page = 0, $include_product_details = 0)
     {
         $user = DolibarrApiAccess::$user;
         if (!$user->hasRight('mrp', 'read') || $user->socid > 0) {
             throw new RestException(403);
         }
+        if (!in_array($include_product_details, array(0, 1, '0', '1'), true)) {
+            throw new RestException(400, 'include_product_details must be 0 or 1');
+        }
+        if ($include_product_details && !$user->hasRight('product', 'read')) {
+            throw new RestException(403);
+        }
 
         try {
             $ids = MoActivityList::parseWorkstationIds($workstation_ids);
-            return (new MoActivityList($this->db))->fetch($view, $material, $ids, $limit, $page);
+            $rows = (new MoActivityList($this->db))->fetch($view, $material, $ids, $limit, $page);
+            if ($include_product_details && $rows) {
+                require_once __DIR__.'/moactivityproduct.class.php';
+                $rows = (new MoActivityProduct($this->db, $user))->addDetails($rows);
+            }
+            return $rows;
         } catch (InvalidArgumentException $exception) {
             throw new RestException(400, $exception->getMessage());
         } catch (RuntimeException $exception) {

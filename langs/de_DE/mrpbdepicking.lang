@@ -82,6 +82,7 @@ MrpActivityWithoutMaterialShort = Ohne Materialfreigabe möglich
 MrpNoDefaultWarehouse = Kein Standardlager
 MrpActivityInvalidFilter = Die Filter oder die Seitenauswahl sind ungültig.
 MrpActivityLoadError = Die Fertigungstätigkeiten konnten nicht geladen werden.
+MrpActivityProductLoadError = Die Daten des zu produzierenden Artikels konnten nicht geladen werden.
 MrpActivityWorkstationsLoadError = Die Workstations konnten nicht geladen werden.
 
 MrpBdePinLogin = MRP - PIN Login
