@@ -47,6 +47,9 @@ Sie stellen ausschließlich modul-spezifische Ergänzungen dar und dürfen `AGEN
   Dolibarr-Auftragsliste nach Mandant und Kundenzuordnung begrenzen.
   `include_product_details=1` erfordert zusätzlich `product/read`; die Ausgabe
   der Artikeldetails berücksichtigt die Dolibarr-Rechte je Feld.
+- `GET /mrpbdepicking/orders/{id}/picking-sources`: internes Konto mit
+  `commande/lire` und `stock/lire` sowie Zugriff auf den Kundenauftrag wie in
+  `orderavailability`. Zeigt Entnahmebestände an, ohne zu buchen oder zu reservieren.
 - `POST /mrpbdepicking/mos/{id}/pickingpoint`: internes Konto mit `mrp/write`
   und Zugriff auf den Fertigungsauftrag; vergibt eine Nummer oder liefert die
   vorhandene zurück. Löschen nur über die Auftragskarte im Entwurf.

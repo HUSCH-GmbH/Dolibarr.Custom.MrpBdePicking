@@ -64,10 +64,23 @@ Die Aufträge sind nach ID sortiert. `limit` ist `1` bis `500` (Standard `100`),
 
 ```json
 [
-  {"id": 123, "ref": "CO2601-0123", "status": 1, "warehouse_id": 45, "status_can_picking": true, "status_can_send": false}
+  {
+    "id": 123,
+    "ref": "CO2601-0123",
+    "status": 1,
+    "warehouse_id": 45,
+    "status_can_picking": true,
+    "status_can_send": false,
+    "thirdparty_name": "Müller & Söhne GmbH",
+    "order_date": 1796169600,
+    "delivery_date": null
+  }
 ]
 ```
 
+- `thirdparty_name`: Name des Geschäftspartners des Auftrags.
+- `order_date` und `delivery_date`: Auftragsdatum und geplanter Liefertermin
+  als Unix-Zeitstempel in Sekunden; nicht gesetzte Termine sind `null`.
 - `status_can_picking`: Im Auftragslager fehlt mindestens ein Artikel, für
   den aus den Entnahmelagern mindestens eine Teilmenge umbuchbar ist.
 - `status_can_send`: Es gibt noch offene Lagerartikel und ihr gesamter Bedarf
@@ -81,6 +94,42 @@ zählt der Bestand bereits validierter Sendungen nicht nochmals als verfügbar.
 Der Abruf bucht und reserviert nichts. Beide Merkmale können `false` sein.
 Ungültige Seitenparameter liefern `400`, fehlende Leserechte `403`, eine
 fehlende oder ungültige Lagerkonfiguration `409`.
+
+#### Entnahmelager für einen Kundenauftrag
+
+`GET /api/index.php/mrpbdepicking/orders/{id}/picking-sources` liefert die
+Entnahmemöglichkeiten für einen Kundenauftrag aus `orderavailability`. `{id}`
+ist die numerische Auftrags-ID (`id` aus der Liste), nicht die Auftragsreferenz. Der Abruf
+benötigt keinen Request-Body und verwendet dieselben Rechte (`commande/lire`
+und `stock/lire` für ein internes Konto mit `DOLAPIKEY`), dieselbe Lagerkonfiguration
+und dieselbe Bestandslogik. Das Auftragslager selbst wird nicht als Quelle angezeigt.
+
+```json
+{
+  "id": 123,
+  "warehouse_id": 45,
+  "products": [
+    {
+      "product_id": 2208,
+      "missing_qty": 5,
+      "sources": [
+        {"warehouse_id": 12, "warehouse_ref": "EL-01", "available_qty": 3},
+        {"warehouse_id": 17, "warehouse_ref": "HL-02", "available_qty": 8}
+      ]
+    }
+  ]
+}
+```
+
+`warehouse_id` auf der obersten Ebene ist das Ziellager. Pro Artikel erscheint
+die Fehlmenge im Ziellager (`missing_qty`) und je Entnahmelager der verfügbare
+Bestand (`available_qty`). Dieser kann größer als die Fehlmenge sein. Für den
+ersten Umbuchungsvorschlag höchstens den kleineren Wert verwenden; nach einer
+Buchung den Abruf aktualisieren. Der Abruf bucht und reserviert nichts.
+Ohne mögliche Entnahme liefert er `200` mit `"products": []`.
+Ungültige numerische IDs liefern `400`, fehlende Leserechte `403`, nicht sichtbare oder
+nicht in der Auftragsliste berücksichtigte Aufträge `404` und fehlende oder
+ungültige Lagerkonfiguration `409`.
 
 Der isolierte Regressionstest verwendet SQLite im Speicher:
 

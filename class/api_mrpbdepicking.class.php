@@ -176,10 +176,7 @@ class MrpBdePicking extends DolibarrApi
     {
         global $langs;
 
-        $user = DolibarrApiAccess::$user;
-        if (!$user || $user->socid > 0 || !$user->hasRight('commande', 'lire') || !$user->hasRight('stock', 'lire')) {
-            throw new RestException(403);
-        }
+        $user = $this->requireOrderAvailabilityReadAccess();
         require_once __DIR__.'/orderavailability.class.php';
 
         try {
@@ -192,6 +189,51 @@ class MrpBdePicking extends DolibarrApi
         } catch (RuntimeException $exception) {
             throw new RestException(500, $exception->getMessage());
         }
+    }
+
+    /**
+     * List source warehouses with available stock for missing products on an active customer order.
+     *
+     * @param int $id Customer order ID
+     * @return array
+     * @throws RestException
+     * @url GET orders/{id}/picking-sources
+     */
+    public function getOrderPickingSources($id)
+    {
+        global $langs;
+
+        $user = $this->requireOrderAvailabilityReadAccess();
+        $orderId = filter_var($id, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+        if ($orderId === false) {
+            throw new RestException(400, 'Invalid customer order ID');
+        }
+        if (!self::_checkAccessToResource('commande', $orderId)) {
+            throw new RestException(404, 'Order not found');
+        }
+        require_once __DIR__.'/orderavailability.class.php';
+
+        try {
+            $result = (new OrderAvailability($this->db))->pickingSources($user, $orderId);
+        } catch (DomainException $exception) {
+            $langs->load('mrpbdepicking@mrpbdepicking');
+            throw new RestException(409, $langs->transnoentitiesnoconv($exception->getMessage()));
+        } catch (RuntimeException $exception) {
+            throw new RestException(500, $exception->getMessage());
+        }
+        if ($result === null) {
+            throw new RestException(404, 'Order not found');
+        }
+        return $result;
+    }
+
+    private function requireOrderAvailabilityReadAccess(): User
+    {
+        $user = DolibarrApiAccess::$user;
+        if (!$user || $user->socid > 0 || !$user->hasRight('commande', 'lire') || !$user->hasRight('stock', 'lire')) {
+            throw new RestException(403);
+        }
+        return $user;
     }
 
     /**

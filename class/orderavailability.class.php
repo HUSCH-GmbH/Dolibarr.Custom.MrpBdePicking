@@ -31,20 +31,14 @@ class OrderAvailability
 		return $options;
 	}
 
-	/** @return array<int, array{id:int,ref:string,status:int,warehouse_id:int,status_can_picking:bool,status_can_send:bool}> */
+	/** @return array<int, array{id:int,ref:string,status:int,warehouse_id:int,status_can_picking:bool,status_can_send:bool,thirdparty_name:string,order_date:int|null,delivery_date:int|null}> */
 	public function fetch(User $user, int $limit, int $page): array
 	{
 		if ($limit < 1 || $limit > 500 || $page < 0 || $page > intdiv(PHP_INT_MAX - $limit, $limit)) {
 			throw new InvalidArgumentException('Invalid order availability pagination');
 		}
 
-		$warehouseConfig = getDolGlobalString(self::SOURCE_CONFIG);
-		if ($warehouseConfig === '') {
-			throw new DomainException('MrpBdePickingOrderSourcesRequired');
-		}
-
-		$warehouses = $this->warehouses();
-		$sources = $this->sourceTree(explode(',', $warehouseConfig), $warehouses);
+		list($warehouses, $sources) = $this->configuredWarehouses();
 		$orders = $this->orders($user, $limit, $page);
 		if (!$orders) {
 			return array();
@@ -85,7 +79,7 @@ class OrderAvailability
 					}
 					$open = true;
 					$targetQty = $stock[$productId][$target] ?? 0.0;
-					if (round($qty - $targetQty, $precision) > 0) {
+					if ($this->missingQuantity($qty, $targetQty, $precision) > 0) {
 						$short = true;
 						$targetCountsAsSource = isset($sources[$target]) && round($targetQty, $precision) > 0;
 						if (($sourceCounts[$productId] ?? 0) > (int) $targetCountsAsSource) {
@@ -98,6 +92,75 @@ class OrderAvailability
 		}
 		unset($order);
 		return array_values($orders);
+	}
+
+	/**
+	 * @return array{id:int,warehouse_id:int,products:list<array{product_id:int,missing_qty:float,sources:list<array{warehouse_id:int,warehouse_ref:string,available_qty:float}>}>}|null
+	 */
+	public function pickingSources(User $user, int $orderId): ?array
+	{
+		$orders = $this->orders($user, 1, 0, $orderId);
+		if (!isset($orders[$orderId])) {
+			return null;
+		}
+
+		list($warehouses, $sources) = $this->configuredWarehouses();
+		$target = $orders[$orderId]['warehouse_id'];
+		$response = array('id' => $orderId, 'warehouse_id' => $target, 'products' => array());
+		unset($sources[$target]);
+		if (!$sources || !isset($warehouses[$target]) || !$this->allowsTransfer((int) $warehouses[$target]->statut)) {
+			return $response;
+		}
+		$needs = $this->remainingByProduct((string) $orderId)[$orderId] ?? array();
+		if (!$needs) {
+			return $response;
+		}
+
+		$stock = $this->stock(implode(',', array_keys($needs)), implode(',', array_keys($sources)).','.$target);
+		$precision = getDolGlobalInt('MAIN_MAX_DECIMALS_STOCK', 5);
+		ksort($needs, SORT_NUMERIC);
+		foreach ($needs as $productId => $qty) {
+			if (round($qty, $precision) <= 0) {
+				continue;
+			}
+			$levels = $stock[$productId] ?? array();
+			$missing = $this->missingQuantity($qty, $levels[$target] ?? 0.0, $precision);
+			if ($missing <= 0) {
+				continue;
+			}
+
+			$locations = array();
+			ksort($levels, SORT_NUMERIC);
+			foreach ($levels as $id => $qtyInWarehouse) {
+				$available = round($qtyInWarehouse, $precision);
+				if (isset($sources[$id]) && $available > 0) {
+					$locations[] = array(
+						'warehouse_id' => $id,
+						'warehouse_ref' => (string) $warehouses[$id]->ref,
+						'available_qty' => $available,
+					);
+				}
+			}
+			if ($locations) {
+				$response['products'][] = array('product_id' => $productId, 'missing_qty' => $missing, 'sources' => $locations);
+			}
+		}
+		return $response;
+	}
+
+	private function missingQuantity(float $remaining, float $targetQty, int $precision): float
+	{
+		return round($remaining - $targetQty, $precision);
+	}
+
+	private function configuredWarehouses(): array
+	{
+		$config = getDolGlobalString(self::SOURCE_CONFIG);
+		if ($config === '') {
+			throw new DomainException('MrpBdePickingOrderSourcesRequired');
+		}
+		$warehouses = $this->warehouses();
+		return array($warehouses, $this->sourceTree(explode(',', $config), $warehouses));
 	}
 
 	private function allowsTransfer(int $status): bool
@@ -160,14 +223,18 @@ class OrderAvailability
 			.' AND p.entity IN ('.getEntity('product').')';
 	}
 
-	private function orders(User $user, int $limit, int $page): array
+	private function orders(User $user, int $limit, int $page, ?int $orderId = null): array
 	{
-		$sql = 'SELECT o.rowid, o.ref, o.fk_statut, o.fk_warehouse FROM '.MAIN_DB_PREFIX.'commande AS o'
+		$sql = 'SELECT o.rowid, o.ref, o.fk_statut, o.fk_warehouse, s.nom AS thirdparty_name, o.date_commande, o.date_livraison'
+			.' FROM '.MAIN_DB_PREFIX.'commande AS o'
 			.' INNER JOIN '.MAIN_DB_PREFIX.'societe AS s ON s.rowid = o.fk_soc'
 			.' INNER JOIN '.MAIN_DB_PREFIX.'entrepot AS w ON w.rowid = o.fk_warehouse'
 			.' WHERE o.entity IN ('.getEntity('commande').') AND w.entity IN ('.getEntity('stock').')'
 			.' AND o.fk_statut IN ('.Commande::STATUS_VALIDATED.','.Commande::STATUS_SHIPMENTONPROCESS.')'
 			.' AND EXISTS (SELECT 1'.$this->stockLines().' WHERE l.fk_commande = o.rowid AND l.qty > 0)';
+		if ($orderId !== null) {
+			$sql .= ' AND o.rowid = '.$orderId;
+		}
 		if (!$user->hasRight('societe', 'client', 'voir')) {
 			$sql .= ' AND EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'societe_commerciaux AS sc'
 				.' WHERE sc.fk_soc = o.fk_soc AND sc.fk_user = '.((int) $user->id).')';
@@ -176,6 +243,8 @@ class OrderAvailability
 		$orders = array();
 		while ($row = $this->db->fetch_object($result)) {
 			$id = (int) $row->rowid;
+			$orderDate = $this->db->jdate($row->date_commande);
+			$deliveryDate = $this->db->jdate($row->date_livraison);
 			$orders[$id] = array(
 				'id' => $id,
 				'ref' => (string) $row->ref,
@@ -183,6 +252,9 @@ class OrderAvailability
 				'warehouse_id' => (int) $row->fk_warehouse,
 				'status_can_picking' => false,
 				'status_can_send' => false,
+				'thirdparty_name' => (string) $row->thirdparty_name,
+				'order_date' => $orderDate === '' ? null : $orderDate,
+				'delivery_date' => $deliveryDate === '' ? null : $deliveryDate,
 			);
 		}
 		$this->db->free($result);

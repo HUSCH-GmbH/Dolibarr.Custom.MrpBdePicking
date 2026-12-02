@@ -4,11 +4,14 @@ if (PHP_SAPI !== 'cli') {
 	exit(1);
 }
 
+date_default_timezone_set('UTC');
+
 define('DOL_DOCUMENT_ROOT', getenv('DOLIBARR_DOCUMENT_ROOT') ?: dirname(__DIR__, 4));
 define('DOL_URL_ROOT', '');
 define('MAIN_DB_PREFIX', 'llx_');
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/functions.lib.php';
+require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/conf.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/translate.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/db/sqlite3.class.php';
@@ -32,8 +35,18 @@ class OrderAvailabilityTestRestler extends Luracast\Restler\Restler
 {
 	public function listOrders(array $query = array()): array
 	{
+		return $this->getRoute('orderavailability', $query);
+	}
+
+	public function pickingSources(string $id): array
+	{
+		return $this->getRoute('orders/'.$id.'/picking-sources');
+	}
+
+	private function getRoute(string $path, array $query = array()): array
+	{
 		$this->requestMethod = 'GET';
-		$this->apiMethodInfo = Luracast\Restler\Routes::find('mrpbdepicking/orderavailability', 'GET', 1, $query);
+		$this->apiMethodInfo = Luracast\Restler\Routes::find('mrpbdepicking/'.$path, 'GET', 1, $query);
 		$this->validate();
 		$this->call();
 		return $this->responseData;
@@ -74,9 +87,9 @@ $api = new OrderAvailabilityTestRestler();
 $api->addAPIClass('MrpBdePicking', 'mrpbdepicking');
 
 $db->query('CREATE TABLE llx_entrepot (rowid INTEGER PRIMARY KEY, ref TEXT, entity INTEGER, fk_parent INTEGER, statut INTEGER)');
-$db->query('CREATE TABLE llx_societe (rowid INTEGER PRIMARY KEY)');
+$db->query('CREATE TABLE llx_societe (rowid INTEGER PRIMARY KEY, nom TEXT)');
 $db->query('CREATE TABLE llx_societe_commerciaux (fk_soc INTEGER, fk_user INTEGER)');
-$db->query('CREATE TABLE llx_commande (rowid INTEGER PRIMARY KEY, ref TEXT, entity INTEGER, fk_soc INTEGER, fk_statut INTEGER, fk_warehouse INTEGER)');
+$db->query('CREATE TABLE llx_commande (rowid INTEGER PRIMARY KEY, ref TEXT, entity INTEGER, fk_soc INTEGER, fk_statut INTEGER, fk_warehouse INTEGER, date_commande TEXT, date_livraison TEXT)');
 $db->query('CREATE TABLE llx_commandedet (rowid INTEGER PRIMARY KEY, fk_commande INTEGER, fk_product INTEGER, qty REAL)');
 $db->query('CREATE TABLE llx_product (rowid INTEGER PRIMARY KEY, entity INTEGER, fk_product_type INTEGER, stockable_product INTEGER)');
 $db->query('CREATE TABLE llx_product_stock (fk_product INTEGER, fk_entrepot INTEGER, reel REAL)');
@@ -87,15 +100,17 @@ $db->query("INSERT INTO llx_entrepot VALUES
 	(1, 'EL', 1, NULL, 1), (2, 'EL-1', 1, 1, 2), (3, 'EL-1-A', 1, 2, 1), (4, 'EL-closed', 1, 1, 0),
 	(5, 'HL', 1, NULL, 1), (6, 'Other entity', 2, 1, 1), (7, 'CO', 1, NULL, 1),
 	(8, 'CO-1', 1, 7, 1), (9, 'CO-1-sub', 1, 8, 1), (10, 'CO-closed', 1, 7, 0)");
-$db->query('INSERT INTO llx_societe VALUES (1), (2)');
+$db->query("INSERT INTO llx_societe VALUES (1, 'Müller & Söhne GmbH'), (2, 'Zweiter Geschäftspartner')");
 $db->query('INSERT INTO llx_societe_commerciaux VALUES (1, 7), (2, 8)');
-$db->query("INSERT INTO llx_commande VALUES
+$db->query("INSERT INTO llx_commande (rowid, ref, entity, fk_soc, fk_statut, fk_warehouse) VALUES
 	(1, 'Co-1', 1, 1, 1, 8), (2, 'Co-2', 1, 1, 2, 8), (3, 'Co-3', 1, 1, 1, 8),
 	(4, 'Co-4', 1, 1, 1, 2), (5, 'Services and non-stock', 1, 1, 1, 8),
 	(6, 'Draft', 1, 1, 0, 8), (7, 'Closed', 1, 1, 3, 8), (8, 'Canceled', 1, 1, -1, 8),
 	(9, 'No warehouse', 1, 1, 1, NULL), (10, 'Other entity', 2, 1, 1, 8),
 	(11, 'Fully shipped', 1, 1, 2, 8), (12, 'Other customer', 1, 2, 1, 8),
 	(13, 'Closed warehouse', 1, 1, 1, 10), (14, 'Internal warehouse', 1, 1, 1, 2)");
+$db->query("UPDATE llx_commande SET date_commande = '2026-12-02' WHERE rowid IN (1, 2)");
+$db->query("UPDATE llx_commande SET date_livraison = '2026-12-08 14:30:00' WHERE rowid = 1");
 $db->query('INSERT INTO llx_product VALUES
 	(21, 1, 0, 1), (22, 1, 0, 1), (23, 1, 0, 1), (24, 1, 0, 1),
 	(25, 1, 1, 1), (26, 1, 0, 0), (27, 1, 0, 1)');
@@ -117,8 +132,10 @@ $db->query("INSERT INTO llx_expeditiondet VALUES
 	(2, 111, 'commande', 21, 8, 5)");
 
 assertOrderAvailabilityStatus(409, fn () => $api->listOrders());
+assertOrderAvailabilityStatus(409, fn () => $api->pickingSources('1'));
 $conf->global->{OrderAvailability::SOURCE_CONFIG} = '1,6';
 assertOrderAvailabilityStatus(409, fn () => $api->listOrders());
+assertOrderAvailabilityStatus(409, fn () => $api->pickingSources('1'));
 $conf->global->{OrderAvailability::SOURCE_CONFIG} = '1,2,5';
 assertOrderAvailabilityStatus(400, fn () => $api->listOrders(array('limit' => '501')));
 
@@ -132,21 +149,65 @@ $expected = array(
 	array('id' => 13, 'ref' => 'Closed warehouse', 'status' => 1, 'warehouse_id' => 10, 'status_can_picking' => false, 'status_can_send' => false),
 	array('id' => 14, 'ref' => 'Internal warehouse', 'status' => 1, 'warehouse_id' => 2, 'status_can_picking' => false, 'status_can_send' => false),
 );
+foreach ($expected as &$entry) {
+	$entry['thirdparty_name'] = $entry['id'] === 12 ? 'Zweiter Geschäftspartner' : 'Müller & Söhne GmbH';
+	$entry['order_date'] = in_array($entry['id'], array(1, 2), true) ? strtotime('2026-12-02 UTC') : null;
+	$entry['delivery_date'] = $entry['id'] === 1 ? strtotime('2026-12-08 14:30:00 UTC') : null;
+}
+unset($entry);
 assertOrderAvailability($expected, $api->listOrders(), 'Flags, permissions, filters and response shape');
 assertOrderAvailability(array_slice($expected, 3, 3), $api->listOrders(array('limit' => '3', 'page' => '1')), 'Pagination excludes ineligible orders first');
 assertOrderAvailability(array(), $api->listOrders(array('limit' => '10', 'page' => '1')), 'Empty page');
+
+foreach (array(1 => 8, 3 => 8, 4 => 2, 11 => 8, 13 => 10) as $orderId => $target) {
+	assertOrderAvailability(array('id' => $orderId, 'warehouse_id' => $target, 'products' => array()),
+		$api->pickingSources((string) $orderId), 'No picking sources for order '.$orderId);
+}
+foreach (array('5', '6', '7', '8', '9', '10', '999') as $orderId) {
+	assertOrderAvailabilityStatus(404, fn () => $api->pickingSources($orderId));
+}
+assertOrderAvailabilityStatus(400, fn () => $api->pickingSources('0'));
+assertOrderAvailabilityStatus(400, fn () => $api->pickingSources('1.5'));
 
 $db->query('UPDATE llx_product_stock SET reel = 3.8 WHERE fk_product = 21 AND fk_entrepot = 8');
 $rows = $api->listOrders();
 assertOrderAvailability(array(true, false), array($rows[0]['status_can_picking'], $rows[0]['status_can_send']), 'Partially pickable via a nested source');
 
+$db->query('INSERT INTO llx_product_stock VALUES (21, 2, 2), (21, 5, 0.000001), (25, 5, 100)');
+$db->query('INSERT INTO llx_commandedet VALUES (15, 1, 24, 2)');
+assertOrderAvailability(array(
+	'id' => 1,
+	'warehouse_id' => 8,
+	'products' => array(
+		array('product_id' => 21, 'missing_qty' => 0.2, 'sources' => array(
+			array('warehouse_id' => 2, 'warehouse_ref' => 'EL-1', 'available_qty' => 2.0),
+			array('warehouse_id' => 3, 'warehouse_ref' => 'EL-1-A', 'available_qty' => 0.125),
+		)),
+		array('product_id' => 24, 'missing_qty' => 2.0, 'sources' => array(
+			array('warehouse_id' => 2, 'warehouse_ref' => 'EL-1', 'available_qty' => 1.0),
+		)),
+	),
+), $api->pickingSources('1'), 'Missing products, nested and overlapping sources, stock precision and quantities');
+
 $conf->global->STOCK_CALCULATE_ON_SHIPMENT_CLOSE = 1;
 $rows = $api->listOrders();
 assertOrderAvailability(array(true, false), array($rows[1]['status_can_picking'], $rows[1]['status_can_send']), 'Do not count stock for validated shipments again when booked on close');
+$db->query("INSERT INTO llx_expeditiondet VALUES (1, 0, 'other', 22, 5, 0.25)");
+assertOrderAvailability(array(
+	array('product_id' => 22, 'missing_qty' => 3.0, 'sources' => array(
+		array('warehouse_id' => 5, 'warehouse_ref' => 'HL', 'available_qty' => 0.75),
+	)),
+), $api->pickingSources('2')['products'], 'Validated shipments reduce available stock at both target and source');
 
 $user->rights->societe->client->voir = 0;
 assertOrderAvailability(array(1, 2, 3, 4, 11, 13, 14), array_column($api->listOrders(), 'id'), 'Customer-specific visibility');
+assertOrderAvailabilityStatus(404, fn () => $api->pickingSources('12'));
+assertOrderAvailability(1, $api->pickingSources('1')['id'], 'Assigned order remains readable');
+$user->socid = 1;
+assertOrderAvailabilityStatus(403, fn () => $api->pickingSources('1'));
+$user->socid = 0;
 $user->rights->stock->lire = 0;
 assertOrderAvailabilityStatus(403, fn () => $api->listOrders());
+assertOrderAvailabilityStatus(403, fn () => $api->pickingSources('1'));
 
-echo "Customer order availability verified.\n";
+echo "Customer order availability and picking sources verified.\n";
