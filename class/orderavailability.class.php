@@ -1,0 +1,256 @@
+<?php
+/* Copyright (C) 2026 HUSCH GmbH
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+require_once DOL_DOCUMENT_ROOT.'/expedition/class/expedition.class.php';
+require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+require_once DOL_DOCUMENT_ROOT.'/product/stock/class/entrepot.class.php';
+
+class OrderAvailability
+{
+	public const SOURCE_CONFIG = 'MRPBDEPICKING_ORDER_SOURCE_WAREHOUSES';
+
+	private DoliDB $db;
+
+	public function __construct(DoliDB $db)
+	{
+		$this->db = $db;
+	}
+
+	/** @return array<int,string> */
+	public function sourceOptions(): array
+	{
+		$options = array();
+		foreach ($this->warehouses() as $id => $warehouse) {
+			if ($this->allowsTransfer((int) $warehouse->statut)) {
+				$options[$id] = $warehouse->ref;
+			}
+		}
+		return $options;
+	}
+
+	/** @return array<int, array{id:int,ref:string,status:int,warehouse_id:int,status_can_picking:bool,status_can_send:bool}> */
+	public function fetch(User $user, int $limit, int $page): array
+	{
+		if ($limit < 1 || $limit > 500 || $page < 0 || $page > intdiv(PHP_INT_MAX - $limit, $limit)) {
+			throw new InvalidArgumentException('Invalid order availability pagination');
+		}
+
+		$warehouseConfig = getDolGlobalString(self::SOURCE_CONFIG);
+		if ($warehouseConfig === '') {
+			throw new DomainException('MrpBdePickingOrderSourcesRequired');
+		}
+
+		$warehouses = $this->warehouses();
+		$sources = $this->sourceTree(explode(',', $warehouseConfig), $warehouses);
+		$orders = $this->orders($user, $limit, $page);
+		if (!$orders) {
+			return array();
+		}
+
+		$needs = $this->remainingByProduct(implode(',', array_keys($orders)));
+		$productIds = array();
+		foreach ($needs as $products) {
+			foreach ($products as $productId => $qty) {
+				$productIds[$productId] = $productId;
+			}
+		}
+		$targetIds = array_column($orders, 'warehouse_id');
+		$stock = $productIds ? $this->stock(
+			implode(',', $productIds),
+			implode(',', array_unique(array_merge(array_keys($sources), $targetIds)))
+		) : array();
+
+		$precision = getDolGlobalInt('MAIN_MAX_DECIMALS_STOCK', 5);
+		$sourceCounts = array();
+		foreach ($stock as $productId => $levels) {
+			foreach ($levels as $warehouseId => $qty) {
+				if (isset($sources[$warehouseId]) && round($qty, $precision) > 0) {
+					$sourceCounts[$productId] = ($sourceCounts[$productId] ?? 0) + 1;
+				}
+			}
+		}
+
+		foreach ($orders as $id => &$order) {
+			$target = $order['warehouse_id'];
+			$status = isset($warehouses[$target]) ? (int) $warehouses[$target]->statut : Entrepot::STATUS_CLOSED;
+			$open = false;
+			$short = false;
+			if ($this->allowsTransfer($status)) {
+				foreach ($needs[$id] ?? array() as $productId => $qty) {
+					if (round($qty, $precision) <= 0) {
+						continue;
+					}
+					$open = true;
+					$targetQty = $stock[$productId][$target] ?? 0.0;
+					if (round($qty - $targetQty, $precision) > 0) {
+						$short = true;
+						$targetCountsAsSource = isset($sources[$target]) && round($targetQty, $precision) > 0;
+						if (($sourceCounts[$productId] ?? 0) > (int) $targetCountsAsSource) {
+							$order['status_can_picking'] = true;
+						}
+					}
+				}
+			}
+			$order['status_can_send'] = $status === Entrepot::STATUS_OPEN_ALL && $open && !$short;
+		}
+		unset($order);
+		return array_values($orders);
+	}
+
+	private function allowsTransfer(int $status): bool
+	{
+		return in_array($status, array(Entrepot::STATUS_OPEN_ALL, Entrepot::STATUS_OPEN_INTERNAL), true);
+	}
+
+	private function warehouses(): array
+	{
+		$result = $this->query('SELECT rowid, ref, fk_parent, statut FROM '.MAIN_DB_PREFIX.'entrepot'
+			.' WHERE entity IN ('.getEntity('stock').') ORDER BY ref, rowid');
+		$warehouses = array();
+		while ($row = $this->db->fetch_object($result)) {
+			$warehouses[(int) $row->rowid] = $row;
+		}
+		$this->db->free($result);
+		return $warehouses;
+	}
+
+	/** @return array<int,true> */
+	private function sourceTree(array $selected, array $warehouses): array
+	{
+		$children = array();
+		foreach ($warehouses as $id => $warehouse) {
+			$children[(int) $warehouse->fk_parent][] = $id;
+		}
+
+		$pending = array();
+		foreach ($selected as $value) {
+			$id = filter_var($value, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+			if ($id === false || !isset($warehouses[$id]) || !$this->allowsTransfer((int) $warehouses[$id]->statut)) {
+				throw new DomainException('MrpBdePickingOrderSourcesInvalid');
+			}
+			$pending[] = $id;
+		}
+
+		$sources = array();
+		$visited = array();
+		while ($pending) {
+			$id = array_pop($pending);
+			if (isset($visited[$id])) {
+				continue;
+			}
+			$visited[$id] = true;
+			if ($this->allowsTransfer((int) $warehouses[$id]->statut)) {
+				$sources[$id] = true;
+			}
+			foreach ($children[$id] ?? array() as $child) {
+				$pending[] = $child;
+			}
+		}
+		return $sources;
+	}
+
+	private function stockLines(): string
+	{
+		return ' FROM '.MAIN_DB_PREFIX.'commandedet AS l'
+			.' INNER JOIN '.MAIN_DB_PREFIX.'product AS p ON p.rowid = l.fk_product'
+			.' AND p.fk_product_type = '.Product::TYPE_PRODUCT.' AND p.stockable_product = '.Product::ENABLED_STOCK
+			.' AND p.entity IN ('.getEntity('product').')';
+	}
+
+	private function orders(User $user, int $limit, int $page): array
+	{
+		$sql = 'SELECT o.rowid, o.ref, o.fk_statut, o.fk_warehouse FROM '.MAIN_DB_PREFIX.'commande AS o'
+			.' INNER JOIN '.MAIN_DB_PREFIX.'societe AS s ON s.rowid = o.fk_soc'
+			.' INNER JOIN '.MAIN_DB_PREFIX.'entrepot AS w ON w.rowid = o.fk_warehouse'
+			.' WHERE o.entity IN ('.getEntity('commande').') AND w.entity IN ('.getEntity('stock').')'
+			.' AND o.fk_statut IN ('.Commande::STATUS_VALIDATED.','.Commande::STATUS_SHIPMENTONPROCESS.')'
+			.' AND EXISTS (SELECT 1'.$this->stockLines().' WHERE l.fk_commande = o.rowid AND l.qty > 0)';
+		if (!$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'societe_commerciaux AS sc'
+				.' WHERE sc.fk_soc = o.fk_soc AND sc.fk_user = '.((int) $user->id).')';
+		}
+		$result = $this->query($sql.' ORDER BY o.rowid'.$this->db->plimit($limit, $limit * $page));
+		$orders = array();
+		while ($row = $this->db->fetch_object($result)) {
+			$id = (int) $row->rowid;
+			$orders[$id] = array(
+				'id' => $id,
+				'ref' => (string) $row->ref,
+				'status' => (int) $row->fk_statut,
+				'warehouse_id' => (int) $row->fk_warehouse,
+				'status_can_picking' => false,
+				'status_can_send' => false,
+			);
+		}
+		$this->db->free($result);
+		return $orders;
+	}
+
+	private function remainingByProduct(string $orderIds): array
+	{
+		$sql = 'SELECT l.fk_commande, l.fk_product, l.qty, COALESCE(SUM(ed.qty), 0) AS shipped'
+			.$this->stockLines()
+			.' LEFT JOIN ('.MAIN_DB_PREFIX.'expeditiondet AS ed'
+			.' INNER JOIN '.MAIN_DB_PREFIX.'expedition AS e ON e.rowid = ed.fk_expedition'
+			.' AND e.fk_statut IN ('.Expedition::STATUS_VALIDATED.','.Expedition::STATUS_CLOSED.')'
+			.' AND e.entity IN ('.getEntity('expedition').'))'
+			." ON ed.fk_elementdet = l.rowid AND ed.element_type = 'commande'"
+			.' WHERE l.fk_commande IN ('.$orderIds.') AND l.qty > 0'
+			.' GROUP BY l.rowid, l.fk_commande, l.fk_product, l.qty';
+		$result = $this->query($sql);
+		$needs = array();
+		while ($row = $this->db->fetch_object($result)) {
+			$order = (int) $row->fk_commande;
+			$product = (int) $row->fk_product;
+			$remaining = max(0.0, (float) $row->qty - (float) $row->shipped);
+			if ($remaining > 0) {
+				$needs[$order][$product] = ($needs[$order][$product] ?? 0.0) + $remaining;
+			}
+		}
+		$this->db->free($result);
+		return $needs;
+	}
+
+	private function stock(string $productIds, string $warehouseIds): array
+	{
+		$result = $this->query('SELECT fk_product, fk_entrepot, reel FROM '.MAIN_DB_PREFIX.'product_stock'
+			.' WHERE fk_product IN ('.$productIds.') AND fk_entrepot IN ('.$warehouseIds.')');
+		$stock = array();
+		while ($row = $this->db->fetch_object($result)) {
+			$stock[(int) $row->fk_product][(int) $row->fk_entrepot] = (float) $row->reel;
+		}
+		$this->db->free($result);
+
+		if (!getDolGlobalInt('STOCK_CALCULATE_ON_SHIPMENT') && getDolGlobalInt('STOCK_CALCULATE_ON_SHIPMENT_CLOSE')) {
+			// Validated shipments already count against demand, but Dolibarr has not debited their stock yet.
+			$sql = 'SELECT ed.fk_entrepot, COALESCE(ed.fk_product, l.fk_product) AS product_id, SUM(ed.qty) AS qty'
+				.' FROM '.MAIN_DB_PREFIX.'expeditiondet AS ed'
+				.' INNER JOIN '.MAIN_DB_PREFIX.'expedition AS e ON e.rowid = ed.fk_expedition'
+				.' LEFT JOIN '.MAIN_DB_PREFIX."commandedet AS l ON l.rowid = ed.fk_elementdet AND ed.element_type = 'commande'"
+				.' WHERE e.fk_statut = '.Expedition::STATUS_VALIDATED.' AND e.entity IN ('.getEntity('expedition').')'
+				.' AND ed.fk_entrepot IN ('.$warehouseIds.') AND COALESCE(ed.fk_product, l.fk_product) IN ('.$productIds.')'
+				.' GROUP BY ed.fk_entrepot, COALESCE(ed.fk_product, l.fk_product)';
+			$result = $this->query($sql);
+			while ($row = $this->db->fetch_object($result)) {
+				$product = (int) $row->product_id;
+				$warehouse = (int) $row->fk_entrepot;
+				$stock[$product][$warehouse] = ($stock[$product][$warehouse] ?? 0.0) - (float) $row->qty;
+			}
+			$this->db->free($result);
+		}
+		return $stock;
+	}
+
+	private function query(string $sql)
+	{
+		$result = $this->db->query($sql);
+		if (!$result) {
+			dol_syslog(__METHOD__.': '.$this->db->lasterror(), LOG_ERR);
+			throw new RuntimeException('Unable to load order availability');
+		}
+		return $result;
+	}
+}

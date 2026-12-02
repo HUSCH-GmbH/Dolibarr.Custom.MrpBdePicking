@@ -44,6 +44,50 @@ php test/phpunit/mopickinglines.php
 
 ![Screenshot mrpbdepicking](img/screenshot_mrpbdepicking_api.png?raw=true)
 
+### Kommissionier- und Versandstatus für Kundenaufträge
+
+Unter **MRP BDE Picking → Einstellungen → Entnahmelager für Kundenaufträge**
+pro Mandant ein oder mehrere Lager auswählen, z. B. `EL` und `HL`, und in der
+Zeile mit **Ändern** übernehmen. Die
+Auswahl schließt deren Unterlager auf allen Ebenen ein, sofern sie für interne
+Umbuchungen geöffnet sind. Das jeweilige Auftragslager selbst zählt nicht
+als Entnahmequelle. Ein übergeordnetes Lager für Auftragslager (z. B. `CO`)
+muss dafür nicht als Entnahmelager ausgewählt werden.
+
+`GET /api/index.php/mrpbdepicking/orderavailability?limit=100&page=0` benötigt
+`DOLAPIKEY` für ein internes Konto mit `commande/lire` und `stock/lire`. Die
+Liste enthält freigegebene und im Versand befindliche Kundenaufträge mit
+zugeordnetem Warenlager und mindestens einer lagergeführten Artikelposition.
+Dienstleistungen, Freitext und nicht lagergeführte Artikel zählen nicht.
+Die Aufträge sind nach ID sortiert. `limit` ist `1` bis `500` (Standard `100`),
+`page` beginnt bei `0`. Eine leere Seite liefert `200` mit `[]`.
+
+```json
+[
+  {"id": 123, "ref": "CO2601-0123", "status": 1, "warehouse_id": 45, "status_can_picking": true, "status_can_send": false}
+]
+```
+
+- `status_can_picking`: Im Auftragslager fehlt mindestens ein Artikel, für
+  den aus den Entnahmelagern mindestens eine Teilmenge umbuchbar ist.
+- `status_can_send`: Es gibt noch offene Lagerartikel und ihr gesamter Bedarf
+  ist durch das zugeordnete Auftragslager gedeckt. Unterlager des Auftragslagers
+  zählen dafür nicht.
+
+Validierte und abgeschlossene Sendungen mindern den Bedarf positionsgenau,
+Versandentwürfe nicht. Mehrere offene Positionen desselben Artikels werden
+zusammengezählt. Erfolgt die Lagerbuchung erst beim Abschließen der Sendung,
+zählt der Bestand bereits validierter Sendungen nicht nochmals als verfügbar.
+Der Abruf bucht und reserviert nichts. Beide Merkmale können `false` sein.
+Ungültige Seitenparameter liefern `400`, fehlende Leserechte `403`, eine
+fehlende oder ungültige Lagerkonfiguration `409`.
+
+Der isolierte Regressionstest verwendet SQLite im Speicher:
+
+```sh
+php test/phpunit/orderavailability.php
+```
+
 ### Tätigkeitsliste
 
 Unter **MRP → Tätigkeitsliste** stehen die Leistungspositionen validierter und

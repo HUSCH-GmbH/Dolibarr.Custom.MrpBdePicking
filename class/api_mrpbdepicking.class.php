@@ -164,6 +164,37 @@ class MrpBdePicking extends DolibarrApi
 
 
     /**
+     * List active customer orders with stock-based picking and shipping availability.
+     *
+     * @param int $limit Page size, 1 to 500
+     * @param int $page Zero-based page number
+     * @return array
+     * @throws RestException
+     * @url GET orderavailability
+     */
+    public function getOrderAvailability($limit = 100, $page = 0)
+    {
+        global $langs;
+
+        $user = DolibarrApiAccess::$user;
+        if (!$user || $user->socid > 0 || !$user->hasRight('commande', 'lire') || !$user->hasRight('stock', 'lire')) {
+            throw new RestException(403);
+        }
+        require_once __DIR__.'/orderavailability.class.php';
+
+        try {
+            return (new OrderAvailability($this->db))->fetch($user, $limit, $page);
+        } catch (InvalidArgumentException $exception) {
+            throw new RestException(400, $exception->getMessage());
+        } catch (DomainException $exception) {
+            $langs->load('mrpbdepicking@mrpbdepicking');
+            throw new RestException(409, $langs->transnoentitiesnoconv($exception->getMessage()));
+        } catch (RuntimeException $exception) {
+            throw new RestException(500, $exception->getMessage());
+        }
+    }
+
+    /**
      * List MoBde Objects (For HUSCH extended search)
      *
      * Get a list of MoBde Objects

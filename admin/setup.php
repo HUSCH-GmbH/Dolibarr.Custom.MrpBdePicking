@@ -57,6 +57,7 @@ require_once DOL_DOCUMENT_ROOT."/core/lib/admin.lib.php";
 require_once '../lib/mrpbdepicking.lib.php';
 require_once __DIR__.'/../class/moautoclose.class.php';
 require_once __DIR__.'/../class/moprojectpolicy.class.php';
+require_once __DIR__.'/../class/orderavailability.class.php';
 //require_once "../class/myclass.class.php";
 
 // Translations
@@ -101,6 +102,15 @@ $item = $formSetup->newItem(MoAutoClose::CONFIG_KEY)->setAsYesNo();
 $item->helpText = $langs->transnoentities('MrpBdePickingAutoCloseProductionOnlyHelp');
 $item = $formSetup->newItem(MoProjectPolicy::CONFIG_KEY)->setAsYesNo();
 $item->helpText = $langs->transnoentities('MrpBdePickingRequireProjectHelp');
+$orderSourceConfig = OrderAvailability::SOURCE_CONFIG;
+$sourceOptions = null;
+if (isModEnabled('stock')) {
+	try {
+		$sourceOptions = (new OrderAvailability($db))->sourceOptions();
+	} catch (RuntimeException $exception) {
+		setEventMessages($langs->trans('MrpBdePickingOrderSourcesLoadError'), null, 'errors');
+	}
+}
 
 /*
 // HTTP HOST
@@ -182,6 +192,31 @@ if ( versioncompare(explode('.', DOL_VERSION), array(15)) < 0 && $action == 'upd
 }
 
 include DOL_DOCUMENT_ROOT.'/core/actions_setmoduleoptions.inc.php';
+
+if ($action === 'updateordersources' && $sourceOptions !== null) {
+	$token = GETPOST('token', 'alpha', 2);
+	if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || $token === '' || !hash_equals(currentToken(), $token)) {
+		accessforbidden('InvalidToken');
+	}
+	$ids = array();
+	$valid = GETPOSTINT($orderSourceConfig.'_multiselect', 2) === 1;
+	foreach (GETPOST($orderSourceConfig, 'array', 2) as $value) {
+		$id = filter_var($value, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+		if ($id === false || !isset($sourceOptions[$id])) {
+			$valid = false;
+			break;
+		}
+		$ids[$id] = $id;
+	}
+	if (!$valid) {
+		setEventMessages($langs->trans('MrpBdePickingOrderSourcesInvalid'), null, 'errors');
+	} elseif (dolibarr_set_const($db, $orderSourceConfig, implode(',', $ids), 'chaine', 0, '', $conf->entity) > 0) {
+		setEventMessages($langs->trans('SetupSaved'), null);
+	} else {
+		dol_syslog('MrpBdePicking: failed to save '.$orderSourceConfig.': '.$db->lasterror(), LOG_ERR);
+		setEventMessages($langs->trans('SetupNotSaved'), null, 'errors');
+	}
+}
 
 if ($action == 'updateMask') {
 	$maskconst = GETPOST('maskconst', 'aZ09');
@@ -307,6 +342,19 @@ echo '<span class="opacitymedium">'.$langs->trans("MrpBdePickingSetupPage").'</s
 
 
 print $formSetup->generateOutput(empty($conf->use_javascript_ajax));
+if ($sourceOptions !== null) {
+	$selected = explode(',', getDolGlobalString($orderSourceConfig));
+	print '<form method="post" action="'.dol_escape_htmltag(dol_buildpath('/mrpbdepicking/admin/setup.php', 1)).'">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<input type="hidden" name="action" value="updateordersources">';
+	print '<table class="noborder centpercent">';
+	print '<tr class="liste_titre"><td colspan="3">'.$langs->trans('Parameter').'</td></tr>';
+	print '<tr class="oddeven"><td>';
+	print $form->textwithpicto('<label for="'.$orderSourceConfig.'">'.$langs->trans($orderSourceConfig).'</label>', $langs->transnoentities($orderSourceConfig.'Tooltip'));
+	print '</td><td>'.Form::multiselectarray($orderSourceConfig, $sourceOptions, $selected, 0, 0, 'minwidth150').'</td>';
+	print '<td class="right"><input type="submit" class="button button-edit" value="'.$langs->trans('Modify').'"></td></tr>';
+	print '</table></form>';
+}
 
 
 $moduledir = 'mrpbdepicking';

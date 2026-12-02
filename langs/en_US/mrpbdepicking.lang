@@ -99,6 +99,11 @@ MrpBdePickingAutoCloseLoadError = The manufacturing order could not be loaded fo
 
 MRPBDEPICKING_REQUIRE_PROJECT_FOR_RELEASE = Release manufacturing orders only with an assigned project
 MrpBdePickingRequireProjectHelp = A project must be assigned before release. The project can only be assigned, changed or removed while the order is a draft.
+MRPBDEPICKING_ORDER_SOURCE_WAREHOUSES = Picking warehouses for customer orders
+MRPBDEPICKING_ORDER_SOURCE_WAREHOUSESTooltip = The picking API uses these warehouses and their subwarehouses open for internal transfers. The warehouse assigned to the order does not count as a picking source for that order.
+MrpBdePickingOrderSourcesRequired = Select at least one picking warehouse for customer orders in the MRP BDE Picking settings.
+MrpBdePickingOrderSourcesInvalid = At least one selected picking warehouse is unavailable or not open for internal transfers.
+MrpBdePickingOrderSourcesLoadError = Could not load the picking warehouses.
 MrpBdePickingProjectRequired = Assign a project to the draft manufacturing order before releasing it.
 MrpBdePickingProjectLocked = The project of a manufacturing order can only be changed while it is a draft.
 MrpBdePickingProjectCheckFailed = The manufacturing order's project could not be checked.

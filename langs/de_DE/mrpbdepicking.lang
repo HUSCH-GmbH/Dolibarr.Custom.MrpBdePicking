@@ -103,6 +103,11 @@ MrpBdePickingAutoCloseLoadError = Der Fertigungsauftrag konnte für das automati
 
 MRPBDEPICKING_REQUIRE_PROJECT_FOR_RELEASE = Fertigungsaufträge nur mit zugeordnetem Projekt freigeben
 MrpBdePickingRequireProjectHelp = Für die Freigabe muss ein Projekt zugeordnet sein. Das Projekt kann nur im Entwurf zugeordnet, geändert oder entfernt werden.
+MRPBDEPICKING_ORDER_SOURCE_WAREHOUSES = Entnahmelager für Kundenaufträge
+MRPBDEPICKING_ORDER_SOURCE_WAREHOUSESTooltip = Die Kommissionier-API berücksichtigt die ausgewählten Lager und ihre für interne Umbuchungen geöffneten Unterlager. Das Warenlager des jeweiligen Auftrags zählt nicht als Entnahmelager.
+MrpBdePickingOrderSourcesRequired = In den Einstellungen von MRP BDE Picking muss mindestens ein Entnahmelager für Kundenaufträge ausgewählt sein.
+MrpBdePickingOrderSourcesInvalid = Mindestens ein ausgewähltes Entnahmelager ist nicht verfügbar oder nicht für interne Umbuchungen geöffnet.
+MrpBdePickingOrderSourcesLoadError = Die Entnahmelager konnten nicht geladen werden.
 MrpBdePickingProjectRequired = Ordne dem Fertigungsauftrag im Entwurf ein Projekt zu, bevor du ihn freigibst.
 MrpBdePickingProjectLocked = Das Projekt eines Fertigungsauftrags kann nur im Status „Entwurf“ geändert werden.
 MrpBdePickingProjectCheckFailed = Das Projekt des Fertigungsauftrags konnte nicht geprüft werden.
