@@ -140,14 +140,14 @@ $conf->global->{OrderAvailability::SOURCE_CONFIG} = '1,2,5';
 assertOrderAvailabilityStatus(400, fn () => $api->listOrders(array('limit' => '501')));
 
 $expected = array(
-	array('id' => 1, 'ref' => 'Co-1', 'status' => 1, 'warehouse_id' => 8, 'status_can_picking' => false, 'status_can_send' => true),
-	array('id' => 2, 'ref' => 'Co-2', 'status' => 2, 'warehouse_id' => 8, 'status_can_picking' => false, 'status_can_send' => true),
-	array('id' => 3, 'ref' => 'Co-3', 'status' => 1, 'warehouse_id' => 8, 'status_can_picking' => false, 'status_can_send' => false),
-	array('id' => 4, 'ref' => 'Co-4', 'status' => 1, 'warehouse_id' => 2, 'status_can_picking' => false, 'status_can_send' => false),
-	array('id' => 11, 'ref' => 'Fully shipped', 'status' => 2, 'warehouse_id' => 8, 'status_can_picking' => false, 'status_can_send' => false),
-	array('id' => 12, 'ref' => 'Other customer', 'status' => 1, 'warehouse_id' => 8, 'status_can_picking' => true, 'status_can_send' => false),
-	array('id' => 13, 'ref' => 'Closed warehouse', 'status' => 1, 'warehouse_id' => 10, 'status_can_picking' => false, 'status_can_send' => false),
-	array('id' => 14, 'ref' => 'Internal warehouse', 'status' => 1, 'warehouse_id' => 2, 'status_can_picking' => false, 'status_can_send' => false),
+	array('id' => 1, 'ref' => 'Co-1', 'status' => 1, 'warehouse_id' => 8, 'status_can_picking' => 0, 'status_can_send' => 1),
+	array('id' => 2, 'ref' => 'Co-2', 'status' => 2, 'warehouse_id' => 8, 'status_can_picking' => 0, 'status_can_send' => 1),
+	array('id' => 3, 'ref' => 'Co-3', 'status' => 1, 'warehouse_id' => 8, 'status_can_picking' => 0, 'status_can_send' => 0),
+	array('id' => 4, 'ref' => 'Co-4', 'status' => 1, 'warehouse_id' => 2, 'status_can_picking' => 0, 'status_can_send' => 0),
+	array('id' => 11, 'ref' => 'Fully shipped', 'status' => 2, 'warehouse_id' => 8, 'status_can_picking' => 0, 'status_can_send' => 0),
+	array('id' => 12, 'ref' => 'Other customer', 'status' => 1, 'warehouse_id' => 8, 'status_can_picking' => 1, 'status_can_send' => 0),
+	array('id' => 13, 'ref' => 'Closed warehouse', 'status' => 1, 'warehouse_id' => 10, 'status_can_picking' => 0, 'status_can_send' => 0),
+	array('id' => 14, 'ref' => 'Internal warehouse', 'status' => 1, 'warehouse_id' => 2, 'status_can_picking' => 0, 'status_can_send' => 0),
 );
 foreach ($expected as &$entry) {
 	$entry['thirdparty_name'] = $entry['id'] === 12 ? 'Zweiter Geschäftspartner' : 'Müller & Söhne GmbH';
@@ -158,6 +158,18 @@ unset($entry);
 assertOrderAvailability($expected, $api->listOrders(), 'Flags, permissions, filters and response shape');
 assertOrderAvailability(array_slice($expected, 3, 3), $api->listOrders(array('limit' => '3', 'page' => '1')), 'Pagination excludes ineligible orders first');
 assertOrderAvailability(array(), $api->listOrders(array('limit' => '10', 'page' => '1')), 'Empty page');
+
+$pickYes = "(availability.status_can_picking:=:'1')";
+$pickNo = '(availability.status_can_picking:=:0)';
+$sendYes = '(availability.status_can_send:=:1)';
+$sendNo = '(availability.status_can_send:=:0)';
+assertOrderAvailability(array(12), array_column($api->listOrders(array('sqlfilters' => $pickYes, 'limit' => '1')), 'id'), 'Picking filter applies before the page limit');
+assertOrderAvailability(array(1, 2), array_column($api->listOrders(array('sqlfilters' => $sendYes)), 'id'), 'Shipping can be filtered alone');
+assertOrderAvailability(array(11, 13), array_column($api->listOrders(array('sqlfilters' => $pickNo.' AND '.$sendNo, 'limit' => '2', 'page' => '1')), 'id'), 'Both negative filters apply before the page offset');
+assertOrderAvailability(array(), $api->listOrders(array('sqlfilters' => $pickYes.' AND '.$sendYes)), 'Two positive filters require both flags on the same order');
+foreach (array('availability.status_can_send:=:1', '(availability.status_can_send:=:2)', $pickYes.' OR '.$sendYes) as $invalid) {
+	assertOrderAvailabilityStatus(400, fn () => $api->listOrders(array('sqlfilters' => $invalid)));
+}
 
 foreach (array(1 => 8, 3 => 8, 4 => 2, 11 => 8, 13 => 10) as $orderId => $target) {
 	assertOrderAvailability(array('id' => $orderId, 'warehouse_id' => $target, 'products' => array()),
@@ -171,7 +183,7 @@ assertOrderAvailabilityStatus(400, fn () => $api->pickingSources('1.5'));
 
 $db->query('UPDATE llx_product_stock SET reel = 3.8 WHERE fk_product = 21 AND fk_entrepot = 8');
 $rows = $api->listOrders();
-assertOrderAvailability(array(true, false), array($rows[0]['status_can_picking'], $rows[0]['status_can_send']), 'Partially pickable via a nested source');
+assertOrderAvailability(array(1, 0), array($rows[0]['status_can_picking'], $rows[0]['status_can_send']), 'Partially pickable via a nested source');
 
 $db->query('INSERT INTO llx_product_stock VALUES (21, 2, 2), (21, 5, 0.000001), (25, 5, 100)');
 $db->query('INSERT INTO llx_commandedet VALUES (15, 1, 24, 2)');
@@ -191,7 +203,7 @@ assertOrderAvailability(array(
 
 $conf->global->STOCK_CALCULATE_ON_SHIPMENT_CLOSE = 1;
 $rows = $api->listOrders();
-assertOrderAvailability(array(true, false), array($rows[1]['status_can_picking'], $rows[1]['status_can_send']), 'Do not count stock for validated shipments again when booked on close');
+assertOrderAvailability(array(1, 0), array($rows[1]['status_can_picking'], $rows[1]['status_can_send']), 'Do not count stock for validated shipments again when booked on close');
 $db->query("INSERT INTO llx_expeditiondet VALUES (1, 0, 'other', 22, 5, 0.25)");
 assertOrderAvailability(array(
 	array('product_id' => 22, 'missing_qty' => 3.0, 'sources' => array(
@@ -201,8 +213,17 @@ assertOrderAvailability(array(
 
 $user->rights->societe->client->voir = 0;
 assertOrderAvailability(array(1, 2, 3, 4, 11, 13, 14), array_column($api->listOrders(), 'id'), 'Customer-specific visibility');
+assertOrderAvailability(array(1, 2), array_column($api->listOrders(array('sqlfilters' => $pickYes)), 'id'), 'Filtering does not expose orders of other customers');
 assertOrderAvailabilityStatus(404, fn () => $api->pickingSources('12'));
 assertOrderAvailability(1, $api->pickingSources('1')['id'], 'Assigned order remains readable');
+
+$db->query("INSERT INTO llx_commande (rowid, ref, entity, fk_soc, fk_statut, fk_warehouse)
+	WITH RECURSIVE seq(id) AS (SELECT 3000 UNION ALL SELECT id+1 FROM seq WHERE id < 3500)
+	SELECT id, 'Batch order', 1, 1, 1, 8 FROM seq");
+$db->query('INSERT INTO llx_commandedet (rowid, fk_commande, fk_product, qty)
+	SELECT rowid, rowid, CASE WHEN rowid = 3500 THEN 27 ELSE 23 END, 5 FROM llx_commande WHERE rowid >= 3000');
+assertOrderAvailability(array(3500), array_column($api->listOrders(array('sqlfilters' => $pickYes, 'limit' => '1', 'page' => '2')), 'id'), 'Filtered pagination finds a match past the candidate batch boundary');
+
 $user->socid = 1;
 assertOrderAvailabilityStatus(403, fn () => $api->pickingSources('1'));
 $user->socid = 0;

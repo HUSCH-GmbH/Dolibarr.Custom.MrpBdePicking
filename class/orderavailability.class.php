@@ -12,6 +12,8 @@ class OrderAvailability
 {
 	public const SOURCE_CONFIG = 'MRPBDEPICKING_ORDER_SOURCE_WAREHOUSES';
 
+	private const MAX_PAGE_SIZE = 500;
+
 	private DoliDB $db;
 
 	public function __construct(DoliDB $db)
@@ -31,15 +33,70 @@ class OrderAvailability
 		return $options;
 	}
 
-	/** @return array<int, array{id:int,ref:string,status:int,warehouse_id:int,status_can_picking:bool,status_can_send:bool,thirdparty_name:string,order_date:int|null,delivery_date:int|null}> */
-	public function fetch(User $user, int $limit, int $page): array
+	/** @return array<int, array{id:int,ref:string,status:int,warehouse_id:int,status_can_picking:0|1,status_can_send:0|1,thirdparty_name:string,order_date:int|null,delivery_date:int|null}> */
+	public function fetch(User $user, int $limit, int $page, string $sqlfilters = ''): array
 	{
-		if ($limit < 1 || $limit > 500 || $page < 0 || $page > intdiv(PHP_INT_MAX - $limit, $limit)) {
+		if ($limit < 1 || $limit > self::MAX_PAGE_SIZE || $page < 0 || $page > intdiv(PHP_INT_MAX - $limit, $limit)) {
 			throw new InvalidArgumentException('Invalid order availability pagination');
 		}
 
+		$filters = $this->parseStatusFilters($sqlfilters);
 		list($warehouses, $sources) = $this->configuredWarehouses();
-		$orders = $this->orders($user, $limit, $page);
+		if (!$filters) {
+			return $this->withAvailability($this->orders($user, $limit, $page), $warehouses, $sources);
+		}
+
+		// Traverse candidates in batches, applying the page offset only to matching orders.
+		$after = 0;
+		$skip = $limit * $page;
+		$matches = array();
+		do {
+			$orders = $this->orders($user, self::MAX_PAGE_SIZE, 0, afterOrderId: $after);
+			$after = array_key_last($orders);
+			foreach ($this->withAvailability($orders, $warehouses, $sources) as $order) {
+				foreach ($filters as $field => $value) {
+					if ($order[$field] !== $value) {
+						continue 2;
+					}
+				}
+				if ($skip > 0) {
+					--$skip;
+					continue;
+				}
+				$matches[] = $order;
+				if (count($matches) === $limit) {
+					return $matches;
+				}
+			}
+		} while (count($orders) === self::MAX_PAGE_SIZE);
+
+		return $matches;
+	}
+
+	/** @return array<string, 0|1> */
+	private function parseStatusFilters(string $sqlfilters): array
+	{
+		$sqlfilters = trim($sqlfilters);
+		if ($sqlfilters === '') {
+			return array();
+		}
+
+		$filters = array();
+		foreach (preg_split('/\s+AND\s+/i', $sqlfilters) as $criterion) {
+			if (!preg_match('/^\(\s*availability\.(status_can_picking|status_can_send)\s*:=:\s*(\'?)([01])\2\s*\)$/iD', $criterion, $parts)) {
+				throw new InvalidArgumentException('Invalid sqlfilters: expected (availability.status_can_picking:=:0|1) or (availability.status_can_send:=:0|1), optionally joined with AND');
+			}
+			$field = strtolower($parts[1]);
+			if (isset($filters[$field])) {
+				throw new InvalidArgumentException('Duplicate order availability filter: '.$field);
+			}
+			$filters[$field] = (int) $parts[3];
+		}
+		return $filters;
+	}
+
+	private function withAvailability(array $orders, array $warehouses, array $sources): array
+	{
 		if (!$orders) {
 			return array();
 		}
@@ -83,12 +140,12 @@ class OrderAvailability
 						$short = true;
 						$targetCountsAsSource = isset($sources[$target]) && round($targetQty, $precision) > 0;
 						if (($sourceCounts[$productId] ?? 0) > (int) $targetCountsAsSource) {
-							$order['status_can_picking'] = true;
+							$order['status_can_picking'] = 1;
 						}
 					}
 				}
 			}
-			$order['status_can_send'] = $status === Entrepot::STATUS_OPEN_ALL && $open && !$short;
+			$order['status_can_send'] = (int) ($status === Entrepot::STATUS_OPEN_ALL && $open && !$short);
 		}
 		unset($order);
 		return array_values($orders);
@@ -223,7 +280,7 @@ class OrderAvailability
 			.' AND p.entity IN ('.getEntity('product').')';
 	}
 
-	private function orders(User $user, int $limit, int $page, ?int $orderId = null): array
+	private function orders(User $user, int $limit, int $page, ?int $orderId = null, ?int $afterOrderId = null): array
 	{
 		$sql = 'SELECT o.rowid, o.ref, o.fk_statut, o.fk_warehouse, s.nom AS thirdparty_name, o.date_commande, o.date_livraison'
 			.' FROM '.MAIN_DB_PREFIX.'commande AS o'
@@ -234,6 +291,9 @@ class OrderAvailability
 			.' AND EXISTS (SELECT 1'.$this->stockLines().' WHERE l.fk_commande = o.rowid AND l.qty > 0)';
 		if ($orderId !== null) {
 			$sql .= ' AND o.rowid = '.$orderId;
+		}
+		if ($afterOrderId !== null) {
+			$sql .= ' AND o.rowid > '.$afterOrderId;
 		}
 		if (!$user->hasRight('societe', 'client', 'voir')) {
 			$sql .= ' AND EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'societe_commerciaux AS sc'
@@ -250,8 +310,8 @@ class OrderAvailability
 				'ref' => (string) $row->ref,
 				'status' => (int) $row->fk_statut,
 				'warehouse_id' => (int) $row->fk_warehouse,
-				'status_can_picking' => false,
-				'status_can_send' => false,
+				'status_can_picking' => 0,
+				'status_can_send' => 0,
 				'thirdparty_name' => (string) $row->thirdparty_name,
 				'order_date' => $orderDate === '' ? null : $orderDate,
 				'delivery_date' => $deliveryDate === '' ? null : $deliveryDate,

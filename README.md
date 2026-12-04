@@ -90,8 +90,8 @@ Die Aufträge sind nach ID sortiert. `limit` ist `1` bis `500` (Standard `100`),
     "ref": "CO2601-0123",
     "status": 1,
     "warehouse_id": 45,
-    "status_can_picking": true,
-    "status_can_send": false,
+    "status_can_picking": 1,
+    "status_can_send": 0,
     "thirdparty_name": "Müller & Söhne GmbH",
     "order_date": 1796169600,
     "delivery_date": null
@@ -112,9 +112,31 @@ Validierte und abgeschlossene Sendungen mindern den Bedarf positionsgenau,
 Versandentwürfe nicht. Mehrere offene Positionen desselben Artikels werden
 zusammengezählt. Erfolgt die Lagerbuchung erst beim Abschließen der Sendung,
 zählt der Bestand bereits validierter Sendungen nicht nochmals als verfügbar.
-Der Abruf bucht und reserviert nichts. Beide Merkmale können `false` sein.
-Ungültige Seitenparameter liefern `400`, fehlende Leserechte `403`, eine
+Der Abruf bucht und reserviert nichts. Beide Merkmale werden als Zahlen ausgegeben:
+`1` für Ja, `0` für Nein. Beide können `0` sein.
+Ungültige Seiten- oder Filterparameter liefern `400`, fehlende Leserechte `403`, eine
 fehlende oder ungültige Lagerkonfiguration `409`.
+
+#### Statusfilter für den BDE-Connector
+
+Der Alias in `sqlfilters` lautet `availability`. Unterstützt werden
+Gleichheitsfilter auf `availability.status_can_picking` und
+`availability.status_can_send`. Die Werte sind `1` für ✓ (Ja) und `0` für
+□ (Nein). Bei – den jeweiligen Ausdruck weglassen; ohne Ausdrücke den
+Parameter weglassen. Sind beide Filter gesetzt, werden sie mit `AND` verknüpft.
+
+Beispiele für den URL-dekodierten Wert von `sqlfilters`:
+
+```text
+(availability.status_can_picking:=:1)
+(availability.status_can_send:=:0)
+(availability.status_can_picking:=:0) AND (availability.status_can_send:=:1)
+```
+
+Die Filter gelten vor `limit` und `page`. Eine leere Trefferliste liefert
+HTTP 200 mit `[]`. Für die Tab-Farben je Aktion separat mit `:=:1`,
+`limit=1` und `page=0` abfragen, damit Treffer aus unterschiedlichen
+Aufträgen berücksichtigt werden.
 
 #### Entnahmelager für einen Kundenauftrag
 

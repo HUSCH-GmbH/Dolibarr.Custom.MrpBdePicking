@@ -168,11 +168,12 @@ class MrpBdePicking extends DolibarrApi
      *
      * @param int $limit Page size, 1 to 500
      * @param int $page Zero-based page number
+     * @param string $sqlfilters Optional availability.status_can_picking and availability.status_can_send filters (0 or 1, joined by AND)
      * @return array
      * @throws RestException
      * @url GET orderavailability
      */
-    public function getOrderAvailability($limit = 100, $page = 0)
+    public function getOrderAvailability($limit = 100, $page = 0, $sqlfilters = '')
     {
         global $langs;
 
@@ -180,7 +181,7 @@ class MrpBdePicking extends DolibarrApi
         require_once __DIR__.'/orderavailability.class.php';
 
         try {
-            return (new OrderAvailability($this->db))->fetch($user, $limit, $page);
+            return (new OrderAvailability($this->db))->fetch($user, $limit, $page, $sqlfilters);
         } catch (InvalidArgumentException $exception) {
             throw new RestException(400, $exception->getMessage());
         } catch (DomainException $exception) {
