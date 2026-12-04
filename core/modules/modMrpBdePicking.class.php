@@ -33,6 +33,8 @@ include_once DOL_DOCUMENT_ROOT.'/core/modules/DolibarrModules.class.php';
  */
 class modMrpBdePicking extends DolibarrModules
 {
+	private const ACTIVITY_FIELD_VISIBILITY = '($objectoffield ? $objectoffield->type == 1 : ($object && $object->type == 1)) ? 3 : 0';
+
 	/**
 	 * Constructor. Define names, constants, directories, boxes, permissions
 	 *
@@ -529,7 +531,7 @@ class modMrpBdePicking extends DolibarrModules
 			'',
 			'product',
 			default_value: '0',
-			list: '($objectoffield && $objectoffield->type == 1) ? 3 : 0',
+			list: self::ACTIVITY_FIELD_VISIBILITY,
 			help: 'MrpActivityWithoutMaterialHelp',
 			langfile: 'mrpbdepicking@mrpbdepicking',
 			enabled: 'isModEnabled("mrpbdepicking")'
@@ -540,6 +542,30 @@ class modMrpBdePicking extends DolibarrModules
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Update the original visibility rule without altering the field or its values.
+	 *
+	 * @return int
+	 */
+	public function updateActivityExtraFieldVisibility()
+	{
+		global $conf;
+
+		require_once __DIR__.'/../../class/moactivitylist.class.php';
+
+		$sql = "UPDATE ".MAIN_DB_PREFIX."extrafields SET list = '".$this->db->escape(self::ACTIVITY_FIELD_VISIBILITY)."'";
+		$sql .= " WHERE name = '".$this->db->escape(MoActivityList::EXTRA_FIELD)."' AND elementtype = 'product'";
+		$sql .= " AND entity = ".((int) $conf->entity);
+		$sql .= " AND list = '".$this->db->escape('($objectoffield && $objectoffield->type == 1) ? 3 : 0')."'";
+		if (!$this->db->query($sql)) {
+			$this->error = $this->db->lasterror();
+			dol_syslog(__METHOD__.': '.$this->error, LOG_ERR);
+			return -1;
+		}
+
+		return 1;
 	}
 
 	/**

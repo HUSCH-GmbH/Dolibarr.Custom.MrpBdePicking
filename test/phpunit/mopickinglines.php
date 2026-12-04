@@ -311,6 +311,41 @@ checkPickingLinesStatus(403, fn () => $api->getMoActivities());
 
 echo "moactivities: OK\n";
 
+require_once dirname(__DIR__, 2).'/core/modules/modMrpBdePicking.class.php';
+
+$activityField = MoActivityList::EXTRA_FIELD;
+$activityOption = 'options_'.$activityField;
+$oldVisibility = '($objectoffield && $objectoffield->type == 1) ? 3 : 0';
+$db->query("INSERT INTO llx_extrafields (name, label, type, elementtype, list, entity, enabled) VALUES
+    ('".$activityField."', 'Without material', 'boolean', 'product', '".$oldVisibility."', 1, '1'),
+    ('".$activityField."', 'Without material', 'boolean', 'product', '".$oldVisibility."', 2, '1')");
+$module = new modMrpBdePicking($db);
+checkPickingLines(1, $module->updateActivityExtraFieldVisibility(), 'Upgrade the existing visibility rule');
+checkPickingLines(1, $module->updateActivityExtraFieldVisibility(), 'The upgrade can be repeated');
+$otherEntityField = $db->fetch_object($db->query("SELECT list FROM llx_extrafields WHERE name = '".$activityField."' AND entity = 2"));
+checkPickingLines($oldVisibility, $otherEntityField->list, 'The upgrade leaves another entity unchanged');
+
+$activityFields = new ExtraFields($db);
+$activityFields->fetch_name_optionals_label('product');
+$objectoffield = null;
+$object = new Product($db);
+foreach (array(
+    array(Product::TYPE_SERVICE, true, '1'),
+    array(Product::TYPE_SERVICE, false, ''),
+    array(Product::TYPE_PRODUCT, true, null),
+) as [$type, $checked, $expected]) {
+    $object->type = $type;
+    $object->array_options[$activityOption] = null;
+    $_POST = array($activityOption.'_boolean' => '1');
+    if ($checked) {
+        $_POST[$activityOption] = '1';
+    }
+    $activityFields->setOptionalsFromPost(null, $object, $activityField);
+    checkPickingLines($expected, $object->array_options[$activityOption], 'Quick edit checkbox: type='.$type.', checked='.(int) $checked);
+}
+unset($object, $objectoffield);
+$_POST = array();
+
 require_once dirname(__DIR__, 2).'/class/actions_mrpbdepicking.class.php';
 require_once DOL_DOCUMENT_ROOT.'/includes/restler/framework/Luracast/Restler/AutoLoader.php';
 spl_autoload_register(Luracast\Restler\AutoLoader::instance());

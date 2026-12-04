@@ -352,8 +352,10 @@ MRPBDEPICKING_APPLY_UPGRADE_1_1=1 DOLIBARR_DOCUMENT_ROOT=/pfad/zu/htdocs \
 
 `1` ist die erwartete Mandanten-ID. Das Skript ergänzt die Extrafelder für
 Leistungen, Warenlager und den Kommissionierplatz, den Menüeintrag, die
-PIN-Tabelle, den Profil-Tab und die Fertigungs-Hooks und -Trigger. Es kann
-sicher erneut ausgeführt werden.
+PIN-Tabelle, den Profil-Tab und die Fertigungs-Hooks und -Trigger. Bei einer
+bereits installierten ursprünglichen Sichtbarkeitsregel korrigiert es das
+Speichern von **MRP - Tätigkeit ohne Material möglich** auf der Leistungskarte,
+ohne gespeicherte Werte zu ändern. Es kann sicher erneut ausgeführt werden.
 Das Leistungsfeld ist standardmäßig **Nein**. Bei `000_SLS_Ruest` muss es auf der Leistung
 ausdrücklich aktiviert werden. Der oben genannte SQLite-Regressionstest prüft
 auch den neuen Endpunkt und die gemeinsame Freigabelogik.
