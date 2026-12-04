@@ -187,6 +187,11 @@ checkPickingLines(array(1, 1), $orderStatuses('MO2611-0018'), 'Open material wit
 checkPickingLines(array(0, 1), $orderStatuses('MO-WITHOUT-MATERIAL'), 'A service with stock can be ready but never pickable');
 checkPickingLines(array(0, 0), $orderStatuses('MO-COMPLETED'), 'A completed order cannot be picked even if it has open material and stock');
 
+$produceableFilter = '(1:=:1) AND (readiness.status_can_produce:=:1) AND (t.status:in:1,2)';
+checkPickingLines(array(102), array_column($api->getMoBdeObjects(limit: 1, page: 1, sqlfilters: $produceableFilter), 'id'), 'Production filter is applied before the page offset');
+checkPickingLines(array(101), array_column($api->getMoBdeObjects(sqlfilters: $produceableFilter.' AND (xl.status_can_picking:=:1)'), 'id'), 'Production and picking filters can be combined');
+checkPickingLines(array(), $api->getMoBdeObjects(limit: 1, page: 2, sqlfilters: $produceableFilter), 'An empty filtered page returns an empty list');
+
 checkPickingLines(array(111, 121), array_column($api->getMoActivities(view: 'ready'), 'id'), 'Unbooked setup with a material exception is ready');
 checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'next'), 'Unbooked predecessor at another workstation still blocks');
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (141, 101, 50, 0.5, 'consumed', 111)");

@@ -26,6 +26,11 @@ und liefert für die BDE-Auftragsübersicht zwei unabhängige Statuswerte (`0`/`
 Sind beide Aktionen möglich, stehen beide Werte auf `1`. Die Auftragsübersicht
 bucht und reserviert nichts.
 
+Für produzierbare Fertigungsaufträge verwendet der BDE-Connector
+`sqlfilters=(readiness.status_can_produce:=:1) AND (t.status:in:1,2)`.
+Der Filter wird vor der Paginierung angewendet. Eine leere Ergebnisseite
+liefert HTTP 200 mit `[]`.
+
 `GET /mrpbdepicking/mopickinglines` benötigt das MRP-Leserecht (`mrp->read`).
 Der optionale Query-Parameter `mode` bestimmt die Auswahl:
 

@@ -361,9 +361,6 @@ class MrpBdePicking extends DolibarrApi
         } else {
             throw new RestException(503, 'Error when retrieve MoBde list');
         }
-        if (!count($obj_ret)) {
-            throw new RestException(404, 'No MoBde found');
-        }
         return $obj_ret;
     }
 
