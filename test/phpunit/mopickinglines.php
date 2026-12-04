@@ -10,6 +10,7 @@ define('MAIN_DB_PREFIX', 'llx_');
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/functions.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/conf.class.php';
+require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/translate.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/db/sqlite3.class.php';
 require_once DOL_DOCUMENT_ROOT.'/includes/restler/framework/Luracast/Restler/RestException.php';
@@ -117,15 +118,6 @@ checkPickingLinesStatus(400, fn () => $api->getMoPickingLines(mode: 'unknown'));
 checkPickingLinesStatus(400, fn () => $api->getMoPickingLines(mode: ''));
 checkPickingLinesStatus(400, fn () => $api->getMoPickingLines(mode: 'orderOverview'));
 
-$buildPickingSql = new ReflectionMethod(MrpBdePicking::class, 'CreateMoPickingLinesSqlStatement');
-$overviewSql = $buildPickingSql->invoke($api, new MoPickingLine($db), 'orderOverview');
-$overview = $db->query('SELECT DISTINCT molinerowid FROM ('.$overviewSql.') AS picking ORDER BY molinerowid');
-$overviewIds = array();
-while ($row = $db->fetch_object($overview)) {
-    $overviewIds[] = $row->molinerowid;
-}
-checkPickingLines(array(11, 13, 14, 15, 22, 26), $overviewIds, 'Existing order overview stock criteria');
-
 $conf->global->STOCK_CONSUMPTION_FROM_MANUFACTURING_WAREHOUSE = '1';
 checkPickingLines(array(13, 14, 15), array_column($api->getMoPickingLines(mode: 'actionable'), 'molinerowid'), 'Manufacturing warehouse setting');
 $user->rights->mrp->read = false;
@@ -146,12 +138,18 @@ $db->query('ALTER TABLE llx_product ADD sell_or_eat_by_mandatory INTEGER DEFAULT
 $db->query('ALTER TABLE llx_mrp_production ADD position INTEGER');
 $db->query('ALTER TABLE llx_mrp_production ADD fk_default_workstation INTEGER');
 $db->query('ALTER TABLE llx_mrp_production ADD disable_stock_change INTEGER DEFAULT 0');
+$db->query('CREATE TABLE llx_mrp_mo_extrafields (fk_object INTEGER PRIMARY KEY)');
+$db->query('CREATE TABLE llx_projet (rowid INTEGER PRIMARY KEY, entity INTEGER, ref TEXT, title TEXT)');
+$db->query("CREATE TABLE llx_extrafields (rowid INTEGER PRIMARY KEY, name, label, type, size, elementtype, fieldunique, fieldrequired,
+	param, pos, alwayseditable, emptyonclone, perms, langs, list, printable, showintooltip, totalizable, fielddefault, fieldcomputed,
+	entity, enabled, help, aiprompt, css, cssview, csslist, hidden, personal_data)");
 $db->query('CREATE TABLE llx_product_extrafields (fk_object INTEGER PRIMARY KEY, mrpbdepicking_without_material INTEGER)');
 $db->query('CREATE TABLE llx_workstation_workstation (rowid INTEGER PRIMARY KEY, entity INTEGER, ref TEXT, label TEXT)');
 $db->query("INSERT INTO llx_workstation_workstation VALUES (4, 1, 'PREP', 'Preparation'), (7, 1, 'SLS', 'Laser sintering'), (8, 2, 'OTHER', 'Other entity')");
 $db->query("INSERT INTO llx_product (rowid, ref, fk_product_type, label) VALUES
 	(40, 'POWDER', 0, 'Powder'), (41, 'NON-STOCK', 0, 'Non-stock material'),
 	(50, '000_SLS_Ruest', 1, 'Lasersintern rüsten'), (51, 'SLS', 1, 'Lasersintern')");
+$db->query('INSERT INTO llx_product_stock VALUES (40, 3, 1), (41, 3, 5), (50, 3, 4), (51, 3, 4)');
 $db->query('INSERT INTO llx_product_extrafields VALUES (50, 1)');
 $db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref, date_start_planned) VALUES
 	(101, 1, 1, 0, 'MO2611-0018', '2026-11-30 09:00:00'),
@@ -160,6 +158,7 @@ $db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref, date_st
 	(105, 1, 0, 0, 'MO-DRAFT', NULL), (106, 1, 9, 0, 'MO-CANCELED', NULL),
 	(107, 1, 1, 1, 'MO-DISASSEMBLY', NULL)");
 $db->query("UPDATE llx_product SET fk_product_type = 0, label = 'Fertigteil', stockable_product = 0 WHERE rowid = 30");
+$db->query('UPDATE llx_product SET fk_product_type = 0 WHERE rowid IN (10, 20)');
 $db->query("INSERT INTO llx_product (rowid, ref, label, fk_product_type, entity) VALUES (31, 'OTHER-PRODUCT', 'Other entity', 0, 2)");
 $db->query("UPDATE llx_mrp_mo SET fk_product = 30, date_end_planned = '2026-12-01 15:00:00' WHERE rowid = 101");
 $db->query('UPDATE llx_mrp_mo SET fk_product = 31 WHERE rowid = 102');
@@ -170,7 +169,7 @@ $db->query("INSERT INTO llx_mrp_production
 	(113, 101, 51, 1, 'toconsume', NULL, 20, 7, 1),
 	(114, 101, 50, 1, 'toconsume', NULL, 20, 7, 1),
 	(115, 101, 41, 5, 'toconsume', NULL, 30, NULL, 1),
-	(121, 102, 51, 1, 'toconsume', NULL, 10, 8, 1),
+	(121, 102, 51, 1, 'toconsume', NULL, 10, 8, 0),
 	(130, 103, 51, 1, 'toconsume', NULL, 10, 7, 1),
 	(131, 104, 51, 1, 'toconsume', NULL, 10, 8, 1),
 	(132, 105, 51, 1, 'toconsume', NULL, 10, 7, 1),
@@ -178,10 +177,20 @@ $db->query("INSERT INTO llx_mrp_production
 	(134, 107, 51, 1, 'toconsume', NULL, 10, 7, 1),
 	(142, 101, 40, 1.5, 'consumed', 112, 0, NULL, 0),
 	(143, 104, 50, 10, 'consumed', 111, 0, NULL, 0)");
+$db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role) VALUES (150, 101, 30, 2, 'toproduce')");
+
+$orderStatuses = static function (string $ref) use ($api): array {
+    $orders = $api->getMoBdeObjects(sqlfilters: "(t.ref:=:'".$ref."')");
+    return array($orders[0]->status_can_picking, $orders[0]->status_can_produce);
+};
+checkPickingLines(array(1, 1), $orderStatuses('MO2611-0018'), 'Open material with stock and a ready setup are independent');
+checkPickingLines(array(0, 1), $orderStatuses('MO-WITHOUT-MATERIAL'), 'A service with stock can be ready but never pickable');
+checkPickingLines(array(0, 0), $orderStatuses('MO-COMPLETED'), 'A completed order cannot be picked even if it has open material and stock');
 
 checkPickingLines(array(111, 121), array_column($api->getMoActivities(view: 'ready'), 'id'), 'Unbooked setup with a material exception is ready');
 checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'next'), 'Unbooked predecessor at another workstation still blocks');
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (141, 101, 50, 0.5, 'consumed', 111)");
+checkPickingLines(array(1, 0), $orderStatuses('MO2611-0018'), 'Unpicked material blocks the next regular activity');
 
 $all = $api->getMoActivities();
 checkPickingLines(array(111, 113, 114, 121), array_column($all, 'id'), 'Active manufacturing activities only, ordered by order and position');
@@ -203,6 +212,7 @@ checkPickingLines(array(), $api->getMoActivities(workstation_ids: '8'), 'A works
 checkPickingLines(array(113, 121), array_column($api->getMoActivities(view: 'next'), 'id'), 'Next includes the activity waiting for material');
 checkPickingLines('waiting_material', $api->getMoActivities(view: 'next')[0]['activity_status'], 'A regular activity still needs fully picked material');
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (145, 101, 40, 0.4999999, 'consumed', 112)");
+checkPickingLines(array(0, 1), $orderStatuses('MO2611-0018'), 'Material is picked at stock precision and stock-disabled products do not count');
 checkPickingLines(array(113), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready', material: 'complete'), 'id'), 'Picking is complete at configured precision and ignores non-stock lines');
 $list = new MoActivityList($db);
 checkPickingLines(array(), $list->fetch('ready', 'all', array(), 10, 0, 'MO2611-0018', 'rüsten'), 'Service search does not hide a blocking predecessor');
@@ -246,9 +256,6 @@ $db->query('ALTER TABLE llx_product ADD datec TEXT');
 $db->query('ALTER TABLE llx_product ADD tms TEXT');
 $db->query('ALTER TABLE llx_product ADD import_key TEXT');
 $db->query("UPDATE llx_product SET description = 'Zielartikel', weight = 1.25 WHERE rowid = 30");
-$db->query("CREATE TABLE llx_extrafields (rowid INTEGER PRIMARY KEY, name, label, type, size, elementtype, fieldunique, fieldrequired,
-	param, pos, alwayseditable, emptyonclone, perms, langs, list, printable, showintooltip, totalizable, fielddefault, fieldcomputed,
-	entity, enabled, help, aiprompt, css, cssview, csslist, personal_data)");
 $db->query("INSERT INTO llx_extrafields (name, label, type, elementtype, pos, perms, list, fieldcomputed, entity, enabled) VALUES
 	('finish', 'Ausführung', 'varchar', 'product', 1, NULL, '-1', NULL, 1, '1'),
 	('internal', 'Intern', 'varchar', 'product', 2, NULL, '0', NULL, 1, '1'),
@@ -269,7 +276,6 @@ $webDetails = $webProducts->addDetails($all, array('product.ef.finish'))[0]['pro
 checkPickingLines(array('options_finish' => 'Grau'), (array) $webDetails['extrafields'], 'Web page only enriches enabled article columns');
 checkPickingLines('Grau', $webProducts->render('product.ef.finish', $webProducts->getColumns()['product.ef.finish'], $webDetails), 'Web page renders target extra fields with Dolibarr formatting');
 $db->query("UPDATE llx_mrp_mo SET fk_product = 10 WHERE rowid = 102");
-$db->query("UPDATE llx_product SET fk_product_type = 0 WHERE rowid = 10");
 $db->query("INSERT INTO llx_product_extrafields (fk_object, finish) VALUES (10, 'Blau')");
 $byFinish = $list->fetchListPage('all', 'all', array(), 1, 0, '', '', 'product.ef.finish', 'ASC', $webProducts);
 checkPickingLines(array(121, 111), array_column($byFinish['rows'], 'id'), 'Target article extra fields sort before pagination');
@@ -283,6 +289,15 @@ $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role,
 checkPickingLines(array(114), array_column($api->getMoActivities(workstation_ids: '7', view: 'ready'), 'id'), 'A partial correction still leaves a positive net booking');
 $db->query("INSERT INTO llx_mrp_production (rowid, fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (149, 101, 50, -0.25, 'consumed', 111)");
 checkPickingLines(array(), $api->getMoActivities(workstation_ids: '7', view: 'ready'), 'Reversing the full net booking re-blocks later open activities');
+
+$db->query("INSERT INTO llx_mrp_production (fk_mo, fk_product, qty, role, fk_mrp_production) VALUES
+	(101, 40, 0.5, 'consumed', 112), (101, 50, 0.25, 'consumed', 111), (101, 50, 0.25, 'consumed', 114),
+	(101, 30, 1, 'produced', 150)");
+checkPickingLines(array(0, 1), $orderStatuses('MO2611-0018'), 'No activity is open but the final product can still be booked');
+$db->query("INSERT INTO llx_mrp_production (fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (101, 30, 1, 'produced', 150)");
+checkPickingLines(array(0, 0), $orderStatuses('MO2611-0018'), 'All inputs and outputs are booked even though the order is still active');
+$db->query("INSERT INTO llx_mrp_production (fk_mo, fk_product, qty, role, fk_mrp_production) VALUES (101, 30, -0.5, 'produced', 150)");
+checkPickingLines(array(0, 1), $orderStatuses('MO2611-0018'), 'Reversing output makes the final product bookable again');
 
 checkPickingLinesStatus(400, fn () => $api->getMoActivities(workstation_ids: '4,,7'));
 checkPickingLinesStatus(400, fn () => $api->getMoActivities(workstation_ids: '0,7'));
@@ -382,8 +397,7 @@ $conf->file->dol_document_root['alt0'] = dirname(__DIR__, 3);
 $conf->modules_parts['triggers']['mrpbdepicking'] = '/mrpbdepicking/core/triggers/';
 $db->query('ALTER TABLE llx_mrp_mo ADD fk_project INTEGER');
 $db->query('ALTER TABLE llx_mrp_mo ADD fk_user_valid INTEGER');
-$db->query('CREATE TABLE llx_projet (rowid INTEGER PRIMARY KEY, entity INTEGER)');
-$db->query('INSERT INTO llx_projet VALUES (71, 1), (72, 2)');
+$db->query('INSERT INTO llx_projet (rowid, entity) VALUES (71, 1), (72, 2)');
 $db->query("INSERT INTO llx_mrp_mo (rowid, entity, status, mrptype, ref, fk_project) VALUES
     (211, 1, 0, 0, 'MO-PROJECT-MISSING', NULL), (212, 1, 0, 0, 'MO-PROJECT-ASSIGNED', 71),
     (213, 1, 0, 0, 'MO-OTHER-PROJECT-ENTITY', 72), (214, 1, 0, 0, 'MO-PROJECT-OPTION-OFF', NULL)");

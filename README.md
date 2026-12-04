@@ -10,6 +10,22 @@ Stücklistenpositionen.
 ![Screenshot mrpbdepicking](img/screenshot_mrpbdepicking.png?raw=true)
 
 ### API / WEB Service
+
+`GET /mrpbdepicking/mobdeobjects` benötigt das MRP-Leserecht (`mrp/read`)
+und liefert für die BDE-Auftragsübersicht zwei unabhängige Statuswerte (`0`/`1`):
+
+- `status_can_picking` (orange): Bei einem validierten oder laufenden Auftrag
+  hat mindestens eine Produktposition mit Bestandsänderung eine positive Restmenge
+  und verfügbaren Bestand. Wie bisher zählt positiver Bestand in einem beliebigen
+  Lager. Leistungen zählen nicht.
+- `status_can_produce` (grün): Bei einem validierten oder laufenden Fertigungsauftrag
+  ist mindestens eine Tätigkeit nach den Regeln der Tätigkeitsliste startbereit,
+  **oder** alle lagerrelevanten Produkte und Tätigkeiten sind abgeschlossen und
+  mindestens eine Ausgabeposition hat noch eine offene Produktionsmenge.
+
+Sind beide Aktionen möglich, stehen beide Werte auf `1`. Die Auftragsübersicht
+bucht und reserviert nichts.
+
 `GET /mrpbdepicking/mopickinglines` benötigt das MRP-Leserecht (`mrp->read`).
 Der optionale Query-Parameter `mode` bestimmt die Auswahl:
 

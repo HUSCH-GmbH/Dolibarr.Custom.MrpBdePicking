@@ -279,7 +279,7 @@ class MrpBdePicking extends DolibarrApi
         // Build and execute select
         // --------------------------------------------------------------------
         $sqlForPickableMoLines = $this->CreateMoPickingLinesSqlStatement(new MoPickingLine($this->db), 'orderOverview');
-        $sqlForProduceableMos = $this->CreateProduceableMosSqlStatement();
+        $sqlForProduceableMos = (new MoActivityList($this->db))->buildOrderReadinessQuery();
 
         // Definition of array of fields for columns
         $selects = $this->getArrOfSqlSelects($tmpobject);
@@ -303,7 +303,7 @@ class MrpBdePicking extends DolibarrApi
         //Integration status_can_produce
         $sql .= " LEFT JOIN (";
         $sql .= " " . $sqlForProduceableMos;
-        $sql .= " ) AS Y ON Y.fk_mo = t.rowid";
+        $sql .= " ) AS readiness ON readiness.fk_mo = t.rowid";
 
         $sql .= " WHERE 1 = 1";
 
@@ -569,7 +569,7 @@ class MrpBdePicking extends DolibarrApi
 
         $sql .= " LEFT JOIN (" . $sqlConsumed . ") as tChild ON l.rowid = tChild.fk_mrp_production";
         $statuses = array(Mo::STATUS_VALIDATED, Mo::STATUS_INPROGRESS);
-        if ($mode === 'all' || $orderOverview) {
+        if ($mode === 'all') {
             $statuses[] = Mo::STATUS_PRODUCED;
         }
         $sql .= " WHERE l.role = 'toconsume' AND t.status IN (" . implode(',', $statuses) . ")";
@@ -577,38 +577,9 @@ class MrpBdePicking extends DolibarrApi
             $sql .= " AND s.reel > 0";
         }
         if ($orderOverview) {
-            $sql .= ' AND ' . MoPickingLine::SQL_QTY_TO_CONSUME . ' > 0';
+            $sql .= ' AND p.fk_product_type = ' . Product::TYPE_PRODUCT . ' AND l.disable_stock_change = 0';
+            $sql .= ' AND ROUND(' . MoPickingLine::SQL_QTY_TO_CONSUME . ', ' . getDolGlobalInt('MAIN_MAX_DECIMALS_STOCK', 5) . ') > 0';
         }
-
-        return $sql;
-    }
-
-    private function CreateProduceableMosSqlStatement()
-    {
-        $sql = "SELECT result.fk_mo, IF(SUM(result.incomplete) > 0, 0, 1) AS status_can_produce";
-        $sql .= " FROM (";
-
-        $sql .= " SELECT pickingcomplete.fk_mo, SUM(pickingcomplete.incomplete) AS incomplete";
-        $sql .= " FROM (";
-
-        $sql .= " SELECT pl.rowid, pl.fk_mo, pl.role, pl.disable_stock_change, pl.qty, IFNULL(consumed.qty_consumed,0) AS qty_consumed, IF(pl.qty-qty_consumed <= 0, 0, 1) AS incomplete";
-        $sql .= " FROM " . MAIN_DB_PREFIX . "mrp_production pl";
-        $sql .= " INNER JOIN " . MAIN_DB_PREFIX . "product AS p ON p.rowid = pl.fk_product AND p.fk_product_type = 0";
-        $sql .= " LEFT JOIN (";
-        $sql .= " SELECT consumed.fk_mrp_production, SUM(consumed.qty) AS qty_consumed";
-        $sql .= " FROM " . MAIN_DB_PREFIX . "mrp_production consumed";
-        $sql .= " WHERE role = 'consumed'";
-        $sql .= " GROUP BY consumed.fk_mrp_production) AS consumed ON consumed.fk_mrp_production = pl.rowid";
-
-        $sql .= " ) AS pickingcomplete";
-        $sql .= " WHERE pickingcomplete.role = 'toconsume' AND pickingcomplete.disable_stock_change != 1";
-        $sql .= " GROUP BY pickingcomplete.rowid";
-
-
-        $sql .= " ) AS result";
-        $sql .= " INNER JOIN " . MAIN_DB_PREFIX . "mrp_mo AS mo ON mo.rowid = result.fk_mo";
-        $sql .= " WHERE mo.`status` IN (1,2)";
-        $sql .= " GROUP BY result.fk_mo";
 
         return $sql;
     }

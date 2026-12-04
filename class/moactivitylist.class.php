@@ -97,12 +97,35 @@ class MoActivityList
 		}
 	}
 
-	private function buildFilteredQuery(string $view, string $material, array $workstationIds, string $orderSearch, string $serviceSearch, bool $withLinkData = false): string
+	public function buildOrderReadinessQuery(): string
 	{
-		if (!in_array($view, self::VIEWS, true) || !in_array($material, self::MATERIAL_FILTERS, true)) {
-			throw new InvalidArgumentException('Invalid activity view or material filter');
-		}
+		$table = MAIN_DB_PREFIX.'mrp_production';
+		$precision = getDolGlobalInt('MAIN_MAX_DECIMALS_STOCK', 5);
+		return $this->buildActivityCtes()."
+		SELECT mo.rowid AS fk_mo,
+			CASE WHEN a.activity_ready = 1 OR (
+				COALESCE(a.activity_open, 0) = 0 AND COALESCE(m.material_open, 0) = 0
+				AND EXISTS (
+					SELECT 1 FROM $table AS plan
+					WHERE plan.fk_mo = mo.rowid AND plan.role = 'toproduce'
+						AND ROUND(plan.qty - COALESCE((
+							SELECT SUM(booked.qty) FROM $table AS booked
+							WHERE booked.fk_mo = plan.fk_mo AND booked.fk_mrp_production = plan.rowid
+								AND booked.role = 'produced'
+						), 0), $precision) > 0
+				)
+			) THEN 1 ELSE 0 END AS status_can_produce
+		FROM active_orders mo
+		LEFT JOIN material m ON m.mo_id = mo.rowid
+		LEFT JOIN (
+			SELECT mo_id, MAX(CASE WHEN activity_status = 'ready' THEN 1 ELSE 0 END) AS activity_ready,
+				MAX(CASE WHEN activity_status <> 'completed' THEN 1 ELSE 0 END) AS activity_open
+			FROM activity_states GROUP BY mo_id
+		) a ON a.mo_id = mo.rowid";
+	}
 
+	private function buildActivityCtes(string $orderSearch = '', bool $withLinkData = false): string
+	{
 		$prefix = MAIN_DB_PREFIX;
 		$precision = getDolGlobalInt('MAIN_MAX_DECIMALS_STOCK', 5);
 		$remaining = 'ROUND('.MoPickingLine::SQL_QTY_TO_CONSUME.', '.$precision.')';
@@ -110,13 +133,9 @@ class MoActivityList
 		$productType = Product::TYPE_PRODUCT;
 		$activeStatuses = Mo::STATUS_VALIDATED.','.Mo::STATUS_INPROGRESS;
 		$orderEntities = getEntity('mo');
-		$productEntities = getEntity('product');
-		$workstationEntities = getEntity('workstation');
 		$extraField = self::EXTRA_FIELD;
 		$orderLinkFields = $withLinkData ? ', status, label, qty' : '';
 		$plannedLinkFields = $withLinkData ? ', mo.status AS mo_status, mo.label AS mo_label, mo.qty AS mo_qty' : '';
-		$activityLinkFields = $withLinkData ? ', s.mo_status, s.mo_label, s.mo_qty, target.tosell, target.tobuy,
-				target.stockable_product, target.barcode, target.tobatch, target.sell_or_eat_by_mandatory' : '';
 
 		// Evaluate all positions of each order before applying service or workstation filters.
 		$sql = "WITH active_orders AS (
@@ -126,7 +145,7 @@ class MoActivityList
 		if ($orderSearch !== '') {
 			$sql .= natural_search('ref', $orderSearch);
 		}
-		$sql .= "
+		return $sql."
 		), consumed_totals AS (
 			SELECT c.fk_mo, c.fk_mrp_production, SUM(c.qty) AS qty_consumed
 			FROM {$prefix}mrp_production c
@@ -159,12 +178,8 @@ class MoActivityList
 					ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
 				) AS predecessors_complete
 			FROM service_progress
-		), activities AS (
-			SELECT s.line_id, s.mo_id, s.mo_ref, s.date_start_planned, s.date_end_planned, s.line_position,
-				target.rowid AS produced_product_id, target.ref AS produced_product_ref, target.label AS produced_product_label,
-				s.service_id, s.service_ref, s.service_label, s.planned_qty, s.booked_qty,
-				COALESCE(ef.$extraField, 0) AS without_material$activityLinkFields,
-				w.rowid AS workstation_id, w.ref AS workstation_ref, w.label AS workstation_label,
+		), activity_states AS (
+			SELECT s.*, COALESCE(ef.$extraField, 0) AS without_material,
 				CASE WHEN m.material_open IS NULL THEN 'not_required'
 					WHEN m.material_open = 0 THEN 'complete' ELSE 'open' END AS material_status,
 				CASE WHEN s.is_complete = 1 THEN 'completed'
@@ -174,6 +189,29 @@ class MoActivityList
 			FROM sequenced s
 			LEFT JOIN material m ON m.mo_id = s.mo_id
 			LEFT JOIN {$prefix}product_extrafields ef ON ef.fk_object = s.service_id
+		)";
+	}
+
+	private function buildFilteredQuery(string $view, string $material, array $workstationIds, string $orderSearch, string $serviceSearch, bool $withLinkData = false): string
+	{
+		if (!in_array($view, self::VIEWS, true) || !in_array($material, self::MATERIAL_FILTERS, true)) {
+			throw new InvalidArgumentException('Invalid activity view or material filter');
+		}
+
+		$prefix = MAIN_DB_PREFIX;
+		$productType = Product::TYPE_PRODUCT;
+		$productEntities = getEntity('product');
+		$workstationEntities = getEntity('workstation');
+		$activityLinkFields = $withLinkData ? ', s.mo_status, s.mo_label, s.mo_qty, target.tosell, target.tobuy,
+				target.stockable_product, target.barcode, target.tobatch, target.sell_or_eat_by_mandatory' : '';
+		$sql = $this->buildActivityCtes($orderSearch, $withLinkData).",
+		activities AS (
+			SELECT s.line_id, s.mo_id, s.mo_ref, s.date_start_planned, s.date_end_planned, s.line_position,
+				target.rowid AS produced_product_id, target.ref AS produced_product_ref, target.label AS produced_product_label,
+				s.service_id, s.service_ref, s.service_label, s.planned_qty, s.booked_qty, s.without_material$activityLinkFields,
+				w.rowid AS workstation_id, w.ref AS workstation_ref, w.label AS workstation_label,
+				s.material_status, s.activity_status
+			FROM activity_states s
 			LEFT JOIN {$prefix}workstation_workstation w ON w.rowid = s.fk_default_workstation AND w.entity IN ($workstationEntities)
 			LEFT JOIN {$prefix}product target ON target.rowid = s.produced_product_id AND target.entity IN ($productEntities) AND target.fk_product_type = $productType
 		)

@@ -41,6 +41,7 @@ Sie stellen ausschließlich modul-spezifische Ergänzungen dar und dürfen `AGEN
 ## Rechte-Mapping dokumentieren (Pflicht)
 - Für jede API-Operation dokumentieren, welches Recht erforderlich ist.
 - Sonderfälle (z. B. gemeinsame Rechte für Dictionary-Endpunkte) explizit dokumentieren.
+- `GET /mrpbdepicking/mobdeobjects`: MRP-Leserecht (`mrp/read`), ausschließlich lesende Auftragsübersicht.
 - `GET /mrpbdepicking/moactivities`: internes Konto mit `mrp/read`, ausschließlich lesend.
 - `GET /mrpbdepicking/orderavailability`: internes Konto mit `commande/lire`
   und `stock/lire`, ausschließlich lesend. Auftragszugriff wie in der
