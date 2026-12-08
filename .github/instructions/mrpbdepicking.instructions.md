@@ -54,6 +54,10 @@ Sie stellen ausschließlich modul-spezifische Ergänzungen dar und dürfen `AGEN
 - `POST /mrpbdepicking/mos/{id}/pickingpoint`: internes Konto mit `mrp/write`
   und Zugriff auf den Fertigungsauftrag; vergibt eine Nummer oder liefert die
   vorhandene zurück. Löschen nur über die Auftragskarte im Entwurf.
+- `POST /mrpbdepicking/mos/{id}/upload`: internes Konto mit `mrp/read` und
+  `mrp/write` sowie Zugriff auf den Fertigungsauftrag, wie beim Datei-Upload
+  über `huschfilemanagement`. Legt eine neue Datei ab und erzeugt je
+  angeforderter Korrektur ein Agenda-Ereignis; überschreibt und löscht nichts.
 - `POST /mrpbdepicking/pin/verify`: nur das durch `DOLAPIKEY` authentifizierte
   interne Konto mit `mrp/read`; keine separate Benutzer-ID und keine Geheimnisse
   in Antworten. Der PIN ist ein Zugangsnachweis, keine CRUD-Ressource.

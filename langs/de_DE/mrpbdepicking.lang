@@ -112,6 +112,20 @@ MrpBdePickingProjectRequired = Ordne dem Fertigungsauftrag im Entwurf ein Projek
 MrpBdePickingProjectLocked = Das Projekt eines Fertigungsauftrags kann nur im Status „Entwurf“ geändert werden.
 MrpBdePickingProjectCheckFailed = Das Projekt des Fertigungsauftrags konnte nicht geprüft werden.
 
+MRPBDEPICKING_DRAWING_CORRECTION_USERS = Empfänger für „Korrektur Zeichnung“
+MRPBDEPICKING_DRAWING_CORRECTION_USERSTooltip = Fordert das BDE-Terminal beim Hochladen eines Scans eine Korrektur der Zeichnung an, wird am Fertigungsauftrag ein Agenda-Ereignis angelegt und allen ausgewählten Benutzern zugewiesen.
+MRPBDEPICKING_PRODUCTIONPLAN_CORRECTION_USERS = Empfänger für „Korrektur Arbeitsvorbereitung“
+MRPBDEPICKING_PRODUCTIONPLAN_CORRECTION_USERSTooltip = Fordert das BDE-Terminal beim Hochladen eines Scans eine Korrektur der Arbeitsvorbereitung an, wird am Fertigungsauftrag ein Agenda-Ereignis angelegt und allen ausgewählten Benutzern zugewiesen.
+MrpBdeCorrectionUsersInvalid = Mindestens ein ausgewählter Empfänger ist kein aktiver Benutzer.
+MrpBdeCorrectionUsersRightsHelp = Benötigte Rechte der Empfänger im Modul „%s“:<br>• Ereignis sehen: „%s“<br>• Ereignis ändern oder erledigen als Eigentümer (erster ausgewählter Benutzer): „%s“<br>• Ereignis ändern oder erledigen als weiterer Empfänger: „%s“
+MrpBdeCorrectionDrawingRequested = Korrektur Zeichnung angefordert – %s
+MrpBdeCorrectionProductionplanRequested = Korrektur Arbeitsvorbereitung angefordert – %s
+MrpBdeCorrectionUploadedFile = Hochgeladene Datei: %s
+MrpBdeCorrectionDrawingUsersMissing = Für „Korrektur Zeichnung“ ist in den Einstellungen von MRP BDE Picking kein Empfänger hinterlegt. Die Datei wurde nicht gespeichert.
+MrpBdeCorrectionProductionplanUsersMissing = Für „Korrektur Arbeitsvorbereitung“ ist in den Einstellungen von MRP BDE Picking kein Empfänger hinterlegt. Die Datei wurde nicht gespeichert.
+MrpBdeCorrectionEventFailed = Das Agenda-Ereignis für die Korrekturanforderung konnte nicht angelegt werden. Die hochgeladene Datei wurde wieder entfernt.
+MrpBdeCorrectionEventFailedFileKept = Das Agenda-Ereignis für die Korrekturanforderung konnte nicht angelegt werden. Die hochgeladene Datei konnte nicht wieder entfernt werden.
+
 #
 # Sample widget
 #

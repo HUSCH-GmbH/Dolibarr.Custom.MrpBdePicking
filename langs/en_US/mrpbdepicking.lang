@@ -108,6 +108,20 @@ MrpBdePickingProjectRequired = Assign a project to the draft manufacturing order
 MrpBdePickingProjectLocked = The project of a manufacturing order can only be changed while it is a draft.
 MrpBdePickingProjectCheckFailed = The manufacturing order's project could not be checked.
 
+MRPBDEPICKING_DRAWING_CORRECTION_USERS = Recipients for "Drawing correction"
+MRPBDEPICKING_DRAWING_CORRECTION_USERSTooltip = When the BDE terminal requests a drawing correction while uploading a scan, an agenda event is created on the manufacturing order and assigned to all selected users.
+MRPBDEPICKING_PRODUCTIONPLAN_CORRECTION_USERS = Recipients for "Production planning correction"
+MRPBDEPICKING_PRODUCTIONPLAN_CORRECTION_USERSTooltip = When the BDE terminal requests a production planning correction while uploading a scan, an agenda event is created on the manufacturing order and assigned to all selected users.
+MrpBdeCorrectionUsersInvalid = At least one selected recipient is not an active user.
+MrpBdeCorrectionUsersRightsHelp = Permissions the recipients need in the module "%s":<br>• See the event: "%s"<br>• Modify or complete the event as its owner (first selected user): "%s"<br>• Modify or complete the event as another recipient: "%s"
+MrpBdeCorrectionDrawingRequested = Drawing correction requested – %s
+MrpBdeCorrectionProductionplanRequested = Production planning correction requested – %s
+MrpBdeCorrectionUploadedFile = Uploaded file: %s
+MrpBdeCorrectionDrawingUsersMissing = No recipient for "Drawing correction" is selected in the MRP BDE Picking settings. The file was not stored.
+MrpBdeCorrectionProductionplanUsersMissing = No recipient for "Production planning correction" is selected in the MRP BDE Picking settings. The file was not stored.
+MrpBdeCorrectionEventFailed = The agenda event for the correction request could not be created. The uploaded file was removed again.
+MrpBdeCorrectionEventFailedFileKept = The agenda event for the correction request could not be created. The uploaded file could not be removed again.
+
 
 #
 # Sample widget

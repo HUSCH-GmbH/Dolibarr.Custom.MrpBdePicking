@@ -121,6 +121,60 @@ class MrpBdePicking extends DolibarrApi
     }
 
     /**
+     * Upload a scanned document to a manufacturing order and optionally request corrections.
+     *
+     * The file is stored like huschfilemanagement/upload with modulepart=mrp. Each requested correction
+     * creates one agenda event assigned to the users selected in the module setup.
+     *
+     * @param int    $id                            Manufacturing order ID
+     * @param string $filename                      Filename without a path
+     * @param string $filecontent                   Base64-encoded content
+     * @param string $fileencoding                  Content encoding (base64 only)
+     * @param bool   $changeDrawingRequested        Request a correction of the drawing
+     * @param bool   $changeProductionplanRequested Request a correction of the production plan
+     * @return array
+     * @throws RestException
+     * @url POST mos/{id}/upload
+     * @status 201
+     */
+    public function uploadMoFile($id, $filename, $filecontent, $fileencoding = 'base64', $changeDrawingRequested = false, $changeProductionplanRequested = false)
+    {
+        global $langs;
+
+        $user = DolibarrApiAccess::$user;
+        if (!isModEnabled('mrpbdepicking') || !isModEnabled('huschfilemanagement')
+            || !$user || !empty($user->socid) || !$user->hasRight('mrp', 'write')) {
+            throw new RestException(403);
+        }
+        $orderId = (int) $id;
+        if ($orderId <= 0) {
+            throw new RestException(400);
+        }
+        require_once __DIR__.'/mocorrectionupload.class.php';
+        require_once __DIR__.'/mocorrectionfilestore.class.php';
+        $langs->load('mrpbdepicking@mrpbdepicking');
+        if (!self::_checkAccessToResource('mrp', $orderId, 'mrp_mo')) {
+            throw new RestException(404, $langs->transnoentitiesnoconv(MoCorrectionUpload::ORDER_MISSING));
+        }
+
+        try {
+            return (new MoCorrectionUpload($this->db, new MoCorrectionFileStore()))->upload(
+                $user,
+                $orderId,
+                $filename,
+                $filecontent,
+                $fileencoding,
+                (bool) $changeDrawingRequested,
+                (bool) $changeProductionplanRequested
+            );
+        } catch (DomainException $exception) {
+            throw new RestException($exception->getCode(), $langs->transnoentitiesnoconv($exception->getMessage()));
+        } catch (RuntimeException $exception) {
+            throw new RestException(500, $langs->transnoentitiesnoconv($exception->getMessage()));
+        }
+    }
+
+    /**
      * List activities of active manufacturing orders.
      *
      * @param string $workstation_ids  Optional comma-separated workstation IDs (any of the IDs)

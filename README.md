@@ -316,6 +316,101 @@ ausgeführt werden. Die Testaufträge werden nicht gespeichert:
 MRPBDEPICKING_TEST_PICKING_POINT=1 php test/phpunit/mopickingpoint.php
 ```
 
+### Scan-Upload mit Korrekturanforderung
+
+`POST /mrpbdepicking/mos/{id}/upload` legt eine gescannte Datei im
+Dokumentenverzeichnis des Fertigungsauftrags ab und kann im selben Aufruf eine
+Korrektur der Zeichnung und/oder der Arbeitsvorbereitung anfordern. Ablageort,
+Dateiregeln und Rechte entsprechen `POST /huschfilemanagement/upload` mit
+`modulepart=mrp`: internes Konto mit `mrp/read` und `mrp/write`, Zugriff auf
+den Fertigungsauftrag und ein für den API-Benutzer eingerichteter
+Nextcloud-Zugang. Das Modul `huschfilemanagement` muss aktiv sein.
+
+```json
+{
+  "filename": "261208143324 MO2612-0001.pdf",
+  "fileencoding": "base64",
+  "filecontent": "<Base64>",
+  "changeDrawingRequested": false,
+  "changeProductionplanRequested": true
+}
+```
+
+`filename` ist Pflicht und enthält keinen Verzeichnisanteil, `fileencoding` ist
+immer `base64`. Die beiden Kennzeichen sind optional und standardmäßig `false`.
+
+Die Empfänger werden unter **Einstellungen Modul Kommissionieren** je
+Korrekturart als Mehrfachauswahl aktiver Benutzer hinterlegt:
+
+| Konstante | Bedeutung |
+| --- | --- |
+| `MRPBDEPICKING_DRAWING_CORRECTION_USERS` | Empfänger für „Korrektur Zeichnung“ |
+| `MRPBDEPICKING_PRODUCTIONPLAN_CORRECTION_USERS` | Empfänger für „Korrektur Arbeitsvorbereitung“ |
+
+Je gesetztem Kennzeichen entsteht genau ein Agenda-Ereignis am
+Fertigungsauftrag mit dem Status „zu bearbeiten“. Es ist allen hinterlegten
+Benutzern zugewiesen, der erste ist Besitzer, Autor ist der API-Benutzer. Der
+Titel lautet „Korrektur Zeichnung angefordert – {MO-Ref}“ bzw. „Korrektur
+Arbeitsvorbereitung angefordert – {MO-Ref}“, die Beschreibung nennt den
+relativen Pfad der Datei.
+
+Beim Anlegen werden keine Rechte der Empfänger geprüft. Für die Bearbeitung
+benötigen sie im Modul „Agenda (Ereignisse/Termine)“ folgende Rechte:
+
+| Zweck | Recht |
+| --- | --- |
+| Ereignis sehen | „Aktionen (Ereignisse oder Aufgaben) lesen, die mit seinem Benutzerkonto verknüpft sind“ |
+| Ereignis ändern oder erledigen als Eigentümer (erster hinterlegter Benutzer) | „Aktionen (Ereignisse oder Aufgaben) erstellen/bearbeiten, die mit seinem Benutzerkonto verknüpft sind“ |
+| Ereignis ändern oder erledigen als weiterer Empfänger | „Ereignisse (Termine/Aufgaben) Anderer erstellen/bearbeiten“ |
+
+Ohne das letzte Recht kann bei mehreren Empfängern nur der Eigentümer das
+Ereignis abschließen. Zum Öffnen des verknüpften Fertigungsauftrags ist
+zusätzlich `mrp/read` nötig, für die Datei der Nextcloud-Zugriff auf den
+Ordner des Fertigungsauftrags.
+
+Die Antwort ist HTTP `201`. Die Ereignis-IDs sind `null`, wenn das jeweilige
+Kennzeichen nicht gesetzt war:
+
+```json
+{
+  "name": "261208143324 MO2612-0001.pdf",
+  "path": "261208143324 MO2612-0001.pdf",
+  "size": 123456,
+  "mimeType": "application/pdf",
+  "drawingCorrectionEventId": null,
+  "productionplanCorrectionEventId": 4711
+}
+```
+
+Der Aufruf gilt ganz oder gar nicht:
+
+| Code | Fall |
+| --- | --- |
+| `400` | ungültiger Dateiname, fehlender oder nicht dekodierbarer Inhalt |
+| `401` | nicht authentifiziert |
+| `403` | keine Berechtigung |
+| `404` | Fertigungsauftrag nicht gefunden oder nicht zugänglich |
+| `409` | Datei existiert bereits; nichts wird überschrieben, kein Ereignis angelegt |
+| `422` | Korrektur angefordert, aber kein Empfänger hinterlegt; nichts wird gespeichert |
+| `500` | Ereignis konnte nicht angelegt werden; die Datei wird wieder entfernt |
+
+Die Ablage kann zusätzlich die Fehler von `huschfilemanagement/upload`
+liefern, etwa `415` für ausführbare Dateien oder `502`/`503`, wenn Nextcloud
+nicht erreichbar ist. Auch dann entsteht kein Ereignis. Kann die Datei nach
+einem `500` nicht entfernt werden, nennt die Fehlermeldung das ausdrücklich.
+
+Nach einer Zeitüberschreitung prüft das Terminal die Dateiliste, statt blind
+erneut zu senden: Ein erneuter Upload derselben Datei liefert immer `409` und
+legt keine weiteren Ereignisse an.
+
+Der Regressionstest läuft in der geprüften Testinstanz gegen einen lokalen
+Dateispeicher statt Nextcloud. Testauftrag und Ereignisse werden danach
+wieder entfernt:
+
+```sh
+MRPBDEPICKING_TEST_CORRECTION_UPLOAD=1 php test/phpunit/mocorrectionupload.php
+```
+
 ### BDE-PIN
 
 Interne Benutzer mit MRP-Leserecht setzen oder ändern ihren PIN in ihrem

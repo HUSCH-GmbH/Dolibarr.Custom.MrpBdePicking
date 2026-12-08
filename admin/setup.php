@@ -56,6 +56,7 @@ global $langs, $user;
 require_once DOL_DOCUMENT_ROOT."/core/lib/admin.lib.php";
 require_once '../lib/mrpbdepicking.lib.php';
 require_once __DIR__.'/../class/moautoclose.class.php';
+require_once __DIR__.'/../class/mocorrectionupload.class.php';
 require_once __DIR__.'/../class/moprojectpolicy.class.php';
 require_once __DIR__.'/../class/orderavailability.class.php';
 //require_once "../class/myclass.class.php";
@@ -111,6 +112,8 @@ if (isModEnabled('stock')) {
 		setEventMessages($langs->trans('MrpBdePickingOrderSourcesLoadError'), null, 'errors');
 	}
 }
+$correctionUserConfigs = array(MoCorrectionUpload::DRAWING_USERS, MoCorrectionUpload::PRODUCTIONPLAN_USERS);
+$correctionUsers = $formSetup->form->select_dolusers(notdisabled: 1, outputmode: 1);
 
 /*
 // HTTP HOST
@@ -215,6 +218,45 @@ if ($action === 'updateordersources' && $sourceOptions !== null) {
 	} else {
 		dol_syslog('MrpBdePicking: failed to save '.$orderSourceConfig.': '.$db->lasterror(), LOG_ERR);
 		setEventMessages($langs->trans('SetupNotSaved'), null, 'errors');
+	}
+}
+
+if ($action === 'updatecorrectionusers') {
+	$token = GETPOST('token', 'alpha', 2);
+	if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || $token === '' || !hash_equals(currentToken(), $token)) {
+		accessforbidden('InvalidToken');
+	}
+	$values = array();
+	foreach ($correctionUserConfigs as $correctionUserConfig) {
+		$ids = array();
+		$valid = GETPOSTINT($correctionUserConfig.'_multiselect', 2) === 1;
+		foreach (GETPOST($correctionUserConfig, 'array', 2) as $value) {
+			$id = filter_var($value, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+			if ($id === false || !isset($correctionUsers[$id])) {
+				$valid = false;
+				break;
+			}
+			$ids[$id] = $id;
+		}
+		if (!$valid) {
+			$values = null;
+			break;
+		}
+		$values[$correctionUserConfig] = implode(',', $ids);
+	}
+	if ($values === null) {
+		setEventMessages($langs->trans('MrpBdeCorrectionUsersInvalid'), null, 'errors');
+	} else {
+		$saved = true;
+		foreach ($values as $correctionUserConfig => $value) {
+			$saved = dolibarr_set_const($db, $correctionUserConfig, $value, 'chaine', 0, '', $conf->entity) > 0 && $saved;
+		}
+		if ($saved) {
+			setEventMessages($langs->trans('SetupSaved'), null);
+		} else {
+			dol_syslog('MrpBdePicking: failed to save the correction recipients: '.$db->lasterror(), LOG_ERR);
+			setEventMessages($langs->trans('SetupNotSaved'), null, 'errors');
+		}
 	}
 }
 
@@ -355,6 +397,22 @@ if ($sourceOptions !== null) {
 	print '<td class="right"><input type="submit" class="button button-edit" value="'.$langs->trans('Modify').'"></td></tr>';
 	print '</table></form>';
 }
+print '<form method="post" action="'.dol_escape_htmltag(dol_buildpath('/mrpbdepicking/admin/setup.php', 1)).'">';
+print '<input type="hidden" name="token" value="'.newToken().'">';
+print '<input type="hidden" name="action" value="updatecorrectionusers">';
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre"><td colspan="3">'.$langs->trans('Parameter').'</td></tr>';
+$correctionRightsHelp = $langs->transnoentities('MrpBdeCorrectionUsersRightsHelp', $langs->transnoentities('Module2400Name'), $langs->transnoentities('Permission2401'), $langs->transnoentities('Permission2402'), $langs->transnoentities('Permission2412'));
+foreach ($correctionUserConfigs as $index => $correctionUserConfig) {
+	print '<tr class="oddeven"><td>';
+	print $form->textwithpicto('<label for="'.$correctionUserConfig.'">'.$langs->trans($correctionUserConfig).'</label>', $langs->transnoentities($correctionUserConfig.'Tooltip').'<br><br>'.$correctionRightsHelp);
+	print '</td><td>'.Form::multiselectarray($correctionUserConfig, $correctionUsers, MoCorrectionUpload::recipients($correctionUserConfig), 0, 0, 'minwidth150').'</td>';
+	if ($index === 0) {
+		print '<td class="right" rowspan="'.count($correctionUserConfigs).'"><input type="submit" class="button button-edit" value="'.$langs->trans('Modify').'"></td>';
+	}
+	print '</tr>';
+}
+print '</table></form>';
 
 
 $moduledir = 'mrpbdepicking';

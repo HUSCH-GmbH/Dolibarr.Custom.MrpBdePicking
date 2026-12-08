@@ -11,6 +11,8 @@ vom Sollverbrauch, sofern Auto-Schließen für die Buchung aktiv ist.
 Optionales Pflichtprojekt für die Freigabe von Fertigungsaufträgen; bei
 aktiver Option kann das Projekt nur im Entwurf geändert werden.
 Ja/Nein-Kennzeichnung **Kein Standardlager** auf der Lagerkarte.
+Scan-Upload zum Fertigungsauftrag mit optionaler Korrekturanforderung für
+Zeichnung und Arbeitsvorbereitung als Agenda-Ereignis an einstellbare Empfänger.
 Update von der Ausgangsversion 1.0 siehe README.
 
 ## 1.0
